@@ -15,10 +15,11 @@
     selectedCardUids: [],
     pendingSignature: null,
     aiTimer: null,
-    // PeerJS 联机状态
-    peer: null,
-    hostConn: null,     // 客机连到房主的连接
-    guestConns: {},     // 房主保存的 {playerId: DataConnection}
+    // MQTT over WSS 联机状态（免打洞，100% 穿透代理/校园网/手机流量）
+    mqttClient: null,
+    clientUid: null,
+    guestClients: {},   // 房主保存的 {playerId: clientUid}
+    joinTimer: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -90,14 +91,15 @@
   function broadcastFromHost() {
     // 1. 更新房主自己
     onSnapshot(buildSnapshotFor(state.playerId));
-    // 2. 推送给所有已连接的客机（每人只收到自己的视角手牌）
-    Object.entries(state.guestConns).forEach(([pid, conn]) => {
-      if (conn && conn.open) {
+    // 2. 通过 WSS 推送给所有已加入的客机（每人只收到自己的视角手牌）
+    if (state.mqttClient && state.mqttClient.connected && state.roomId) {
+      Object.entries(state.guestClients).forEach(([pid, cid]) => {
         try {
-          conn.send({ kind: "snapshot", snapshot: buildSnapshotFor(pid) });
+          const topic = `buzhidao/v1/${state.roomId}/guest/${cid}`;
+          state.mqttClient.publish(topic, JSON.stringify({ kind: "snapshot", snapshot: buildSnapshotFor(pid) }));
         } catch (e) {}
-      }
-    });
+      });
+    }
   }
 
   function scheduleAI() {
@@ -143,103 +145,162 @@
     if (state.isHost) {
       const res = executeHostAction(state.playerId, type, extra);
       if (!res.ok && res.error) showToast("⚠️ " + res.error);
-    } else if (state.hostConn && state.hostConn.open) {
-      state.hostConn.send({ kind: "action", player_id: state.playerId, type, extra });
+    } else if (state.mqttClient && state.mqttClient.connected && state.roomId) {
+      const topic = `buzhidao/v1/${state.roomId}/host`;
+      state.mqttClient.publish(topic, JSON.stringify({
+        kind: "action",
+        client_uid: state.clientUid,
+        player_id: state.playerId,
+        type,
+        extra,
+      }));
     } else {
-      showToast("⚠️ 与房主连接已断开");
+      showToast("⚠️ 网络连接中，请稍后再试");
     }
   }
 
-  // ============ PeerJS 跨网联机 ============
+  // ============ MQTT over WSS 跨网联机 ============
+  const WSS_BROKERS = [
+    "wss://broker.emqx.io:8084/mqtt",
+    "wss://broker.hivemq.com:8884/mqtt",
+  ];
+
   function cleanupPeer() {
     if (state.aiTimer) { clearTimeout(state.aiTimer); state.aiTimer = null; }
-    if (state.hostConn) { try { state.hostConn.close(); } catch (e) {} state.hostConn = null; }
-    Object.values(state.guestConns).forEach((c) => { try { c.close(); } catch (e) {} });
-    state.guestConns = {};
-    if (state.peer) { try { state.peer.destroy(); } catch (e) {} state.peer = null; }
+    if (state.joinTimer) { clearTimeout(state.joinTimer); state.joinTimer = null; }
+    state.guestClients = {};
+    if (state.mqttClient) {
+      try { state.mqttClient.end(true); } catch (e) {}
+      state.mqttClient = null;
+    }
+  }
+
+  function connectMqtt(onConnected, brokerIdx = 0) {
+    if (typeof window.mqtt === "undefined") {
+      showToast("⚠️ 联机组件未加载完成，请刷新页面重试");
+      return;
+    }
+    const url = WSS_BROKERS[brokerIdx % WSS_BROKERS.length];
+    const cid = "bzd_" + Math.random().toString(36).slice(2, 10);
+    state.clientUid = cid;
+    let settled = false;
+
+    const client = window.mqtt.connect(url, {
+      clientId: cid,
+      clean: true,
+      connectTimeout: 6000,
+      reconnectPeriod: 2000,
+    });
+    state.mqttClient = client;
+
+    client.on("connect", () => {
+      if (!settled) {
+        settled = true;
+        onConnected(client, cid);
+      }
+    });
+
+    client.on("error", () => {
+      if (!settled) {
+        settled = true;
+        try { client.end(true); } catch (e) {}
+        if (brokerIdx + 1 < WSS_BROKERS.length) {
+          connectMqtt(onConnected, brokerIdx + 1);
+        } else {
+          showToast("⚠️ 无法连接联机中继服务器，请检查网络");
+        }
+      }
+    });
   }
 
   function createOnlineRoom(hostName) {
-    if (typeof window.Peer === "undefined") {
-      showToast("⚠️ 联机组件加载中，请稍等 2 秒再试或刷新页面");
-      return;
-    }
     cleanupPeer();
     const code = randCode();
-    const peerId = `buzhidao-room-${code}`;
     showToast("⏳ 正在创建跨网房间...");
 
-    const peer = new window.Peer(peerId);
-    state.peer = peer;
+    connectMqtt((client) => {
+      const hostTopic = `buzhidao/v1/${code}/host`;
+      client.subscribe(hostTopic, (err) => {
+        if (err) { showToast("⚠️ 创建房间订阅失败，请重试"); return; }
+        state.roomId = code;
+        state.mode = "online";
+        state.isHost = true;
+        state.playerId = "p1";
+        state.seats = [{ id: "p1", name: hostName || "房主", is_ai: false }];
+        state.engine = null;
+        enterGameChrome();
+        broadcastFromHost();
+        showToast(`✅ 房间 ${code} 创建成功！`);
+      });
 
-    peer.on("open", () => {
-      state.roomId = code;
-      state.mode = "online";
-      state.isHost = true;
-      state.playerId = "p1";
-      state.seats = [{ id: "p1", name: hostName || "房主", is_ai: false }];
-      state.engine = null;
-      enterGameChrome();
-      broadcastFromHost();
-      showToast(`✅ 房间 ${code} 创建成功！`);
-    });
-
-    peer.on("connection", (conn) => {
-      conn.on("data", (msg) => {
+      client.on("message", (_topic, payloadBuf) => {
+        let msg = null;
+        try { msg = JSON.parse(payloadBuf.toString()); } catch (e) { return; }
         if (!msg || typeof msg !== "object") return;
-        if (msg.kind === "join") {
+        const replyTopic = msg.client_uid ? `buzhidao/v1/${code}/guest/${msg.client_uid}` : null;
+
+        if (msg.kind === "join" && replyTopic) {
           if (state.engine) {
-            conn.send({ kind: "error", error: "游戏已经开始，无法加入" });
+            client.publish(replyTopic, JSON.stringify({ kind: "error", error: "游戏已经开始，无法加入" }));
             return;
           }
           if (state.seats.length >= 4) {
-            conn.send({ kind: "error", error: "房间已满（最多 4 人）" });
+            client.publish(replyTopic, JSON.stringify({ kind: "error", error: "房间已满（最多 4 人）" }));
+            return;
+          }
+          // 防止同一客户端重复加入
+          const existingPid = Object.keys(state.guestClients).find((k) => state.guestClients[k] === msg.client_uid);
+          if (existingPid) {
+            client.publish(replyTopic, JSON.stringify({ kind: "joined", player_id: existingPid, room_id: code }));
+            broadcastFromHost();
             return;
           }
           const newPid = "p" + (state.seats.length + 1);
           state.seats.push({ id: newPid, name: (msg.name || "挑战者").slice(0, 12), is_ai: false });
-          state.guestConns[newPid] = conn;
-          conn.send({ kind: "joined", player_id: newPid, room_id: state.roomId });
+          state.guestClients[newPid] = msg.client_uid;
+          client.publish(replyTopic, JSON.stringify({ kind: "joined", player_id: newPid, room_id: code }));
           broadcastFromHost();
         } else if (msg.kind === "action") {
           const res = executeHostAction(msg.player_id, msg.type, msg.extra || {});
-          if (!res.ok && res.error) conn.send({ kind: "error", error: res.error });
+          if (!res.ok && res.error && replyTopic) {
+            client.publish(replyTopic, JSON.stringify({ kind: "error", error: res.error }));
+          }
         }
       });
-      conn.on("close", () => {
-        for (const [k, v] of Object.entries(state.guestConns)) {
-          if (v === conn) delete state.guestConns[k];
-        }
-      });
-    });
-
-    peer.on("error", (err) => {
-      console.error(err);
-      showToast("⚠️ 联机服务连接波动：" + (err.type || err.message || "请重试"));
     });
   }
 
   function joinOnlineRoom(code, guestName) {
-    if (typeof window.Peer === "undefined") {
-      showToast("⚠️ 联机组件加载中，请稍等 2 秒再试");
-      return;
-    }
     cleanupPeer();
-    const targetId = `buzhidao-room-${code}`;
     showToast(`⏳ 正在连接房间 ${code}...`);
 
-    const peer = new window.Peer();
-    state.peer = peer;
+    connectMqtt((client, cid) => {
+      const myTopic = `buzhidao/v1/${code}/guest/${cid}`;
+      const hostTopic = `buzhidao/v1/${code}/host`;
+      let joined = false;
 
-    peer.on("open", () => {
-      const conn = peer.connect(targetId, { reliable: true });
-      state.hostConn = conn;
-      conn.on("open", () => {
-        conn.send({ kind: "join", name: guestName || "挑战者" });
+      client.subscribe(myTopic, (err) => {
+        if (err) { showToast("⚠️ 加入订阅失败，请重试"); return; }
+        client.publish(hostTopic, JSON.stringify({
+          kind: "join",
+          client_uid: cid,
+          name: guestName || "挑战者",
+        }));
       });
-      conn.on("data", (msg) => {
+
+      state.joinTimer = setTimeout(() => {
+        if (!joined) {
+          showToast("⚠️ 房间无响应：请确认房间号正确且房主未关闭网页");
+        }
+      }, 6000);
+
+      client.on("message", (_topic, payloadBuf) => {
+        let msg = null;
+        try { msg = JSON.parse(payloadBuf.toString()); } catch (e) { return; }
         if (!msg || typeof msg !== "object") return;
         if (msg.kind === "joined") {
+          joined = true;
+          if (state.joinTimer) { clearTimeout(state.joinTimer); state.joinTimer = null; }
           state.roomId = msg.room_id;
           state.playerId = msg.player_id;
           state.mode = "online";
@@ -249,17 +310,10 @@
         } else if (msg.kind === "snapshot") {
           onSnapshot(msg.snapshot);
         } else if (msg.kind === "error") {
+          if (state.joinTimer) { clearTimeout(state.joinTimer); state.joinTimer = null; }
           showToast("⚠️ " + msg.error);
         }
       });
-      conn.on("close", () => {
-        showToast("⚠️ 房主已断开连接");
-      });
-    });
-
-    peer.on("error", (err) => {
-      console.error(err);
-      showToast("⚠️ 找不到该房间或网络受限，请确认房间号和房主在线");
     });
   }
 
