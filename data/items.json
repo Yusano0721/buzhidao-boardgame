@@ -1,0 +1,362 @@
+[
+  {
+    "id": "item_xiaodao",
+    "file": "10  小刀.png",
+    "count": 10,
+    "name": "小刀",
+    "type": "item",
+    "cost": 2,
+    "effect": "造成1伤害"
+  },
+  {
+    "id": "item_bengdai",
+    "file": "12  绷带.png",
+    "count": 12,
+    "name": "绷带",
+    "type": "item",
+    "cost": 3,
+    "effect": "恢复1生命，不计入出牌次数"
+  },
+  {
+    "id": "item_hujia",
+    "file": "16  护甲.png",
+    "count": 16,
+    "name": "护甲",
+    "type": "item",
+    "cost": 3,
+    "effect": "获得1护甲"
+  },
+  {
+    "id": "item_linshishengming",
+    "file": "2  临时生命.png",
+    "count": 2,
+    "name": "临时生命",
+    "type": "item",
+    "cost": 2,
+    "effect": "恢复2生命，下回合开始时失去2生命"
+  },
+  {
+    "id": "item_jiaohuan",
+    "file": "2  交换.png",
+    "count": 2,
+    "name": "交换",
+    "type": "item",
+    "cost": 2,
+    "effect": "打出此牌后，所有玩家（包括自己）均需将一张手牌交给下一顺位"
+  },
+  {
+    "id": "item_yanwu",
+    "file": "2  令神龙造成烟雾.png",
+    "count": 2,
+    "name": "令神龙造成烟雾",
+    "type": "item",
+    "cost": 3,
+    "effect": "下个你的回合开始前，防止1次伤害"
+  },
+  {
+    "id": "item_jiedai",
+    "file": "2  借贷.png",
+    "count": 2,
+    "name": "借贷",
+    "type": "item",
+    "cost": 0,
+    "effect": "在打开商店后可打出，获得3金币，在下个你的回合结束时失去4金币，若金币不足4则受到1伤害"
+  },
+  {
+    "id": "item_longduan",
+    "file": "2  垄断.png",
+    "count": 2,
+    "name": "垄断",
+    "type": "item",
+    "cost": 5,
+    "effect": "所有玩家给予你2金币"
+  },
+  {
+    "id": "item_shafang",
+    "file": "2  沙防掩义手.png",
+    "count": 2,
+    "name": "沙防掩义手",
+    "type": "item",
+    "cost": 1,
+    "effect": "不计入出牌上限，获得1护甲，下一个你的回合开始时失去1护甲"
+  },
+  {
+    "id": "item_zhadan",
+    "file": "2  炸弹.png",
+    "count": 2,
+    "name": "炸弹",
+    "type": "item",
+    "cost": 5,
+    "effect": "对所有玩家（包括自己）造成1伤害"
+  },
+  {
+    "id": "item_dianju",
+    "file": "2  电锯.png",
+    "count": 2,
+    "name": "电锯",
+    "type": "item",
+    "cost": 10,
+    "effect": "当你的手牌为满时可以打出，弃置所有手牌并造成4伤害"
+  },
+  {
+    "id": "item_guanxing",
+    "file": "2  观星.png",
+    "count": 2,
+    "name": "观星",
+    "type": "item",
+    "cost": 3,
+    "effect": "你下一次摸事件牌时改为摸3张并选择其一"
+  },
+  {
+    "id": "item_dubo",
+    "file": "2  读博.png",
+    "count": 2,
+    "name": "读博",
+    "type": "item",
+    "cost": 3,
+    "effect": "不计入出牌次数，掷一次骰，获得对应点数金币"
+  },
+  {
+    "id": "item_zhekouquan",
+    "file": "3   折扣券.png",
+    "count": 3,
+    "name": "折扣券",
+    "type": "item",
+    "cost": 2,
+    "effect": "打开商店后可打出，选择一件商品，使其价格减半（向上取整）"
+  },
+  {
+    "id": "item_xipai",
+    "file": "3   洗牌.png",
+    "count": 3,
+    "name": "洗牌",
+    "type": "item",
+    "cost": 3,
+    "effect": "弃置所有手牌，获得等量（计入此牌）的商店牌，随后你弃置手牌中价格大于你所弃置牌最大价格的手牌"
+  },
+  {
+    "id": "item_lebusishu",
+    "file": "3  乐不思蜀.png",
+    "count": 3,
+    "name": "乐不思蜀",
+    "type": "item",
+    "cost": 5,
+    "effect": "指定一位玩家，令其掷一次骰，若点数不为1则下一个他的回合跳过行动阶段"
+  },
+  {
+    "id": "item_yishibishou",
+    "file": "3  仪式匕首.png",
+    "count": 3,
+    "name": "仪式匕首",
+    "type": "item",
+    "cost": 3,
+    "effect": "造成1伤害，若你在上一个你的回合结束后失去过生命，则造成2伤害"
+  },
+  {
+    "id": "item_yinshuaji",
+    "file": "3  印刷机.png",
+    "count": 3,
+    "name": "印刷机",
+    "type": "item",
+    "cost": 5,
+    "effect": "选择一张其它手牌，并从弃牌堆或商店中获取一张相同手牌，若没有则获得等量于所选牌价格的金币"
+  },
+  {
+    "id": "item_shuangrenjujian",
+    "file": "3  双刃巨剑.png",
+    "count": 3,
+    "name": "双刃巨剑",
+    "type": "item",
+    "cost": 8,
+    "effect": "掷一次骰：1，受到1伤害；2-4：受到1伤害并对其他所有玩家造成1伤害；5-6，受到1伤害并对其他所有玩家造成2伤害"
+  },
+  {
+    "id": "item_suxingniantu",
+    "file": "3  塑性粘土.png",
+    "count": 3,
+    "name": "塑性粘土",
+    "type": "item",
+    "cost": 5,
+    "effect": "从弃牌堆或商店牌堆中选择一张价值不大于4的手牌加入手牌"
+  },
+  {
+    "id": "item_mofangzhe",
+    "file": "3  模仿者.png",
+    "count": 3,
+    "name": "模仿者",
+    "type": "item",
+    "cost": 5,
+    "effect": "可以将此牌视为任意一张其他手牌打出"
+  },
+  {
+    "id": "item_zhiliaocanjuan",
+    "file": "3  治疗残卷.png",
+    "count": 3,
+    "name": "治疗残卷",
+    "type": "item",
+    "cost": 3,
+    "effect": "掷一次骰：1-2，弃置一张手牌，恢复1生命（若无手牌则无效）；3-4，恢复1生命；5-6，弃置一张手牌，恢复2生命（若无手牌则无效）"
+  },
+  {
+    "id": "item_guanqiantouzi",
+    "file": "3  灌铅骰子.png",
+    "count": 3,
+    "name": "灌铅骰子",
+    "type": "item",
+    "cost": 6,
+    "effect": "你掷骰时可以打出，将点数改为任意点"
+  },
+  {
+    "id": "item_kexuelao",
+    "file": "3  科学佬.png",
+    "count": 3,
+    "name": "科学佬",
+    "type": "item",
+    "cost": 3,
+    "effect": "花费任意数量金币，每3金币造成1伤害，至多3伤害"
+  },
+  {
+    "id": "item_yuchujingren",
+    "file": "3  语出惊人.png",
+    "count": 3,
+    "name": "语出惊人",
+    "type": "item",
+    "cost": 4,
+    "effect": "在其他玩家掷骰后可以打出，你掷一次骰并视之为对方本次掷出的点数"
+  },
+  {
+    "id": "item_lunpandu",
+    "file": "3  轮盘赌.png",
+    "count": 3,
+    "name": "轮盘赌",
+    "type": "item",
+    "cost": 4,
+    "effect": "所有玩家（包括自己）掷一次骰，点数为1-2者受到1伤害"
+  },
+  {
+    "id": "item_wangzhesangzhong",
+    "file": "4  亡者丧钟.png",
+    "count": 4,
+    "name": "亡者丧钟",
+    "type": "item",
+    "cost": 5,
+    "effect": "造成1伤害，若对方生命值不为满则造成2伤害"
+  },
+  {
+    "id": "item_neihejiasu",
+    "file": "4  内核加速.png",
+    "count": 4,
+    "name": "内核加速",
+    "type": "item",
+    "cost": 3,
+    "effect": "不计入出牌次数，本回合出牌次数+1"
+  },
+  {
+    "id": "item_cijian",
+    "file": "4  刺剑.png",
+    "count": 4,
+    "name": "刺剑",
+    "type": "item",
+    "cost": 5,
+    "effect": "造成1伤害2次"
+  },
+  {
+    "id": "item_jujian",
+    "file": "4  巨剑.png",
+    "count": 4,
+    "name": "巨剑",
+    "type": "item",
+    "cost": 4,
+    "effect": "掷一次骰，对点数一半（向上取整）个对象造成1伤害"
+  },
+  {
+    "id": "item_huanshi",
+    "file": "4  幻世[The World！].png",
+    "count": 4,
+    "name": "幻世[The World！]",
+    "type": "item",
+    "cost": 4,
+    "effect": "本回合你的所有“小刀”不计入出牌次数或选择2张手牌使其不计入出牌次数"
+  },
+  {
+    "id": "item_pindian",
+    "file": "4  拼点.png",
+    "count": 4,
+    "name": "拼点",
+    "type": "item",
+    "cost": 2,
+    "effect": "选择一名玩家，与其各掷一次骰，点数小者受到1伤害，若相等则无效"
+  },
+  {
+    "id": "item_jiqvshengming",
+    "file": "4  汲取生命.png",
+    "count": 4,
+    "name": "汲取生命",
+    "type": "item",
+    "cost": 2,
+    "effect": "弃置一张手牌，恢复1生命"
+  },
+  {
+    "id": "item_caiquan",
+    "file": "4  猜拳.png",
+    "count": 4,
+    "name": "猜拳",
+    "type": "item",
+    "cost": 2,
+    "effect": "选择一名玩家并与之猜拳，若对方胜则其获得2金币，若对方负则其受到1伤害"
+  },
+  {
+    "id": "item_modaoshi",
+    "file": "4  磨刀石.png",
+    "count": 4,
+    "name": "磨刀石",
+    "type": "item",
+    "cost": 2,
+    "effect": "你下一次造成伤害时，伤害+1"
+  },
+  {
+    "id": "item_kuojian",
+    "file": "4  阔剑.png",
+    "count": 4,
+    "name": "阔剑",
+    "type": "item",
+    "cost": 5,
+    "effect": "对两个对象分别造成1伤害"
+  },
+  {
+    "id": "item_shuangrenjian",
+    "file": "5  双刃剑.png",
+    "count": 5,
+    "name": "双刃剑",
+    "type": "item",
+    "cost": 3,
+    "effect": "掷一次骰：1，受到1伤害并造成1伤害；2-5：造成1伤害；6，造成2伤害"
+  },
+  {
+    "id": "item_yuandun",
+    "file": "5  圆盾.png",
+    "count": 5,
+    "name": "圆盾",
+    "type": "item",
+    "cost": 6,
+    "effect": "获得2护甲"
+  },
+  {
+    "id": "item_buzhun",
+    "file": "6  不准.png",
+    "count": 6,
+    "name": "不准",
+    "type": "item",
+    "cost": 4,
+    "effect": "当一张牌被打出时可打出此牌，取消其效果并将其返回对方手牌（计入对方出牌次数），同时使其本回合不可再被打出"
+  },
+  {
+    "id": "item_quxiao",
+    "file": "6  取消.png",
+    "count": 6,
+    "name": "取消",
+    "type": "item",
+    "cost": 5,
+    "effect": "将任意一张已生效的能力牌置入弃牌堆"
+  }
+]

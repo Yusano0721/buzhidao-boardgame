@@ -1,0 +1,182 @@
+[
+  {
+    "id": "ability_13dian",
+    "file": "13点.png",
+    "name": "13点",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "当你的手牌总价值等于13时，你打出的牌生效两次"
+  },
+  {
+    "id": "ability_youshi",
+    "file": "优势.png",
+    "name": "优势",
+    "type": "ability",
+    "cost": 6,
+    "count": 1,
+    "effect": "每次掷骰时，你可以掷出2次并取其一"
+  },
+  {
+    "id": "ability_huiyuanka",
+    "file": "会员卡.png",
+    "name": "会员卡",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "每次购买的第二张牌价格-2"
+  },
+  {
+    "id": "ability_shuaxin",
+    "file": "刷新.png",
+    "name": "刷新",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "每回合一次，打开商店后，你可以花费2金币重抽一次商店牌"
+  },
+  {
+    "id": "ability_jiasushu",
+    "file": "加速术.png",
+    "name": "加速术",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "每回合一次，你可以花费3金币使你本回合出牌上限+1"
+  },
+  {
+    "id": "ability_dongzuoruchao",
+    "file": "动作如潮.png",
+    "name": "动作如潮",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "每个你的回合开始时，你可以掷一次骰，若点数为6，则你本回合可进行两次行动阶段"
+  },
+  {
+    "id": "ability_huiyi",
+    "file": "回忆.png",
+    "name": "回忆",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "每次你打出手牌时，可以花费其价格+2的金币，并将其返回手牌"
+  },
+  {
+    "id": "ability_juwuqidashi",
+    "file": "巨武器大师.png",
+    "name": "巨武器大师",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "当你打出能造成伤害的道具牌时，你可以选择是否掷一次骰，若掷骰则执行以下效果：1-3：此牌造成伤害翻倍，4-6：此牌无效"
+  },
+  {
+    "id": "ability_pingheng",
+    "file": "平衡.png",
+    "name": "平衡",
+    "type": "ability",
+    "cost": 8,
+    "count": 1,
+    "effect": "你每次掷骰时，你可以放弃掷骰并视为掷出3"
+  },
+  {
+    "id": "ability_pojia",
+    "file": "破甲.png",
+    "name": "破甲",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "造成的伤害被护甲阻挡时，你可以弃置一张手牌并使本次伤害无视护甲"
+  },
+  {
+    "id": "ability_peng",
+    "file": "碰！.png",
+    "name": "碰！",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "其他玩家打出道具牌时，若你手牌中有与之相同的牌时，你获得之"
+  },
+  {
+    "id": "ability_fangun",
+    "file": "翻滚.png",
+    "name": "翻滚",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "每当你受到伤害时，你可以掷一次投骰，若点数为1，则防止此伤害"
+  },
+  {
+    "id": "ability_zili",
+    "file": "自立.png",
+    "name": "自立",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "你失去你的固定收入，每次赚钱时额外获得2金币"
+  },
+  {
+    "id": "ability_fanli",
+    "file": "节省.png",
+    "name": "返利",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "你每次打出道具牌时，获得1金币"
+  },
+  {
+    "id": "ability_quanshen",
+    "file": "蜷身.png",
+    "name": "蜷身",
+    "type": "ability",
+    "cost": 3,
+    "count": 1,
+    "effect": "每次受到伤害时，若你没有护甲，则你获得2护甲，在下个你的回合开始时，你失去2护甲"
+  },
+  {
+    "id": "ability_gouwuche",
+    "file": "购物车.png",
+    "name": "购物车",
+    "type": "ability",
+    "cost": 3,
+    "count": 1,
+    "effect": "你每次打开商店改为摸出4张牌"
+  },
+  {
+    "id": "ability_chongzhu",
+    "file": "重铸.png",
+    "name": "重铸",
+    "type": "ability",
+    "cost": 6,
+    "count": 1,
+    "effect": "每回合一次，你可以弃置一张手牌并从商店牌堆中摸出一张作为手牌"
+  },
+  {
+    "id": "ability_suicong",
+    "file": "随从.png",
+    "name": "随从",
+    "type": "ability",
+    "cost": 4,
+    "count": 1,
+    "effect": "其他玩家对你打出“取消”时，必须优先选择此牌"
+  },
+  {
+    "id": "ability_shunzi",
+    "file": "顺子.png",
+    "name": "顺子",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "当你至少拥有3张手牌，且其中至少三张牌的价格为等差时，你每次获得金币时额外获得1金币"
+  },
+  {
+    "id": "ability_guijia",
+    "file": "龟甲.png",
+    "name": "龟甲",
+    "type": "ability",
+    "cost": 5,
+    "count": 1,
+    "effect": "若你本回合没有出牌，则你获得1护甲"
+  }
+]
