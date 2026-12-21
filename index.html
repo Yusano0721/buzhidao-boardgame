@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>《不知道》卡牌对战桌游</title>
+  <link rel="stylesheet" href="static/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand" id="btnHomeTitle" title="返回大厅">
+        <span class="brand-emblem">✦</span>
+        <span class="brand-title">不知道</span>
+        <span class="brand-sub">卡牌对战桌游</span>
+      </div>
+
+      <div class="topbar-center" id="topbarGameStatus" style="display:none;">
+        <span class="pill" id="lblRoomCode">房间 ----</span>
+        <span class="pill pill-turn" id="lblTurnPhase">第 1 回合 · 准备阶段</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="btnToggleCardStyle" title="在高清羊皮纸卡面和原版 PNG 卡面间切换">
+          🎨 卡面：高清羊皮纸
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenCatalog">📚 卡牌图鉴</button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenRules">📖 规则书</button>
+        <button class="btn btn-ghost btn-sm" id="btnLeaveGame" style="display:none;">🚪 返回大厅</button>
+      </div>
+    </header>
+
+    <!-- ============ 大厅视图 ============ -->
+    <main id="lobbyView" class="lobby-view">
+      <section class="hero-card parchment-panel">
+        <div class="hero-ornament">❖ 复古策略 · 随机事件 · 心理博弈 ❖</div>
+        <h1>《不知道》卡牌对战</h1>
+        <p class="hero-desc">
+          6 点生命、0 点护甲、3 枚金币起手。每回合翻开命运事件，权衡攒钱与开店采购，组合道具与能力牌，成为场上最后存活的赢家！
+        </p>
+
+        <div class="mode-tabs">
+          <button class="mode-tab active" data-mode="solo">🤖 人机对战</button>
+          <button class="mode-tab" data-mode="hotseat">👥 本地热座</button>
+          <button class="mode-tab" data-mode="online">🌐 跨网联机房间</button>
+        </div>
+
+        <div class="mode-panel active" id="panel-solo">
+          <div class="form-row">
+            <label>你的昵称</label>
+            <input type="text" id="soloName" value="冒险者" maxlength="12" />
+          </div>
+          <div class="form-row">
+            <label>AI 对手数量</label>
+            <div class="seg-group" id="soloAiCount">
+              <button class="seg active" data-val="1">1 名 AI（2人局）</button>
+              <button class="seg" data-val="2">2 名 AI（3人局）</button>
+              <button class="seg" data-val="3">3 名 AI（4人局）</button>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-lg" id="btnStartSolo">⚔️ 立即开战</button>
+        </div>
+
+        <div class="mode-panel" id="panel-hotseat">
+          <div class="form-row">
+            <label>真人玩家名单（逗号分隔，2~4 人）</label>
+            <input type="text" id="hotseatNames" value="玩家甲, 玩家乙" placeholder="例如：张三, 李四, 王五" />
+          </div>
+          <div class="form-row">
+            <label>额外补位 AI 数量</label>
+            <div class="seg-group" id="hotseatAiCount">
+              <button class="seg active" data-val="0">不补 AI</button>
+              <button class="seg" data-val="1">+1 AI</button>
+              <button class="seg" data-val="2">+2 AI</button>
+            </div>
+          </div>
+          <div class="form-row inline-check">
+            <label>
+              <input type="checkbox" id="hotseatPrivacy" checked />
+              换人操作时启用“交接防窥遮罩”（防止看到上家手牌）
+            </label>
+          </div>
+          <button class="btn btn-primary btn-lg" id="btnStartHotseat">🎲 开始同屏热座</button>
+        </div>
+
+        <div class="mode-panel" id="panel-online">
+          <div class="lan-banner" id="lanBanner">
+            🌐 支持异地手机/电脑直接开房联机（点对点加密直连，永久免费免服务器）
+          </div>
+          <div class="online-grid">
+            <div class="online-box">
+              <h3>创建新房间</h3>
+              <input type="text" id="onlineHostName" value="房主" maxlength="12" placeholder="你的昵称" />
+              <button class="btn btn-primary" id="btnCreateOnline">🏠 创建联机房间</button>
+            </div>
+            <div class="online-box">
+              <h3>加入已有房间</h3>
+              <input type="text" id="onlineJoinName" value="挑战者" maxlength="12" placeholder="你的昵称" />
+              <input type="text" id="onlineJoinCode" maxlength="6" placeholder="输入 4 位房间号（如 AB12）" style="text-transform:uppercase;" />
+              <button class="btn btn-secondary" id="btnJoinOnline">🔗 加入房间</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ============ 联机等待大厅 ============ -->
+    <main id="waitingView" class="lobby-view" style="display:none;">
+      <section class="hero-card parchment-panel">
+        <div class="hero-ornament">🌐 跨网联机等待厅</div>
+        <h2>房间号：<span id="waitRoomCode" class="room-code-big">----</span></h2>
+        <p class="hero-desc" id="waitLanTip">把本页网址和上方 4 位房间号发给朋友，加入即可开战！</p>
+        <div style="margin-bottom:14px;">
+          <button class="btn btn-ghost btn-sm" id="btnCopyInvite">📋 一键复制邀请链接</button>
+        </div>
+        <div class="seat-list" id="waitSeatList"></div>
+        <div class="wait-actions" id="waitHostActions">
+          <button class="btn btn-secondary" id="btnWaitAddAi">🤖 添加 AI 补位</button>
+          <button class="btn btn-primary btn-lg" id="btnWaitStart">⚔️ 开始对战</button>
+        </div>
+        <div id="waitGuestTip" style="display:none;color:#5f4e3c;font-weight:700;margin-top:10px;">
+          ⏳ 已加入房间，等待房主开始游戏...
+        </div>
+      </section>
+    </main>
+
+    <!-- ============ 对战桌面视图 ============ -->
+    <main id="gameView" class="game-view" style="display:none;">
+      <section class="opponents-row" id="opponentsRow"></section>
+
+      <section class="table-middle">
+        <aside class="decks-column">
+          <div class="deck-box">
+            <img src="static/cards/events/ChatGPT Image 2026年8月10日 16_09_39.png" alt="事件牌堆" class="deck-img deck-event-img" />
+            <div class="deck-meta">事件牌堆 <strong id="cntEventDeck">30</strong></div>
+          </div>
+          <div class="deck-box">
+            <img src="static/cards/items/牌背.png" alt="商店牌堆" class="deck-img" />
+            <div class="deck-meta">商店牌堆 <strong id="cntShopDeck">0</strong></div>
+          </div>
+          <div class="deck-box small">
+            <div class="deck-meta">弃牌堆 <strong id="cntDiscard">0</strong></div>
+          </div>
+          <div class="dice-widget" id="diceWidget" style="display:none;">
+            <div class="dice-face" id="diceFace">🎲</div>
+            <div class="dice-info" id="diceInfo"></div>
+          </div>
+        </aside>
+
+        <section class="center-stage parchment-panel" id="centerStage"></section>
+
+        <aside class="log-column parchment-panel">
+          <div class="log-header">📜 战报记录</div>
+          <div class="log-list" id="logList"></div>
+        </aside>
+      </section>
+
+      <section class="player-dock" id="playerDock"></section>
+    </main>
+  </div>
+
+  <!-- 交互挂起弹窗 -->
+  <div class="modal-backdrop" id="pendingModal" style="display:none;">
+    <div class="modal-card parchment-panel" id="pendingModalBody"></div>
+  </div>
+
+  <!-- 热座交接防窥遮罩 -->
+  <div class="modal-backdrop privacy-backdrop" id="privacyMask" style="display:none;">
+    <div class="modal-card parchment-panel center-text">
+      <div class="hero-ornament">🔒 热座视角交接</div>
+      <h2 id="privacyNextName">请下一位玩家接手操作</h2>
+      <p class="hero-desc">为防止手牌泄露，请确认已将屏幕交给该玩家后点击下方按钮。</p>
+      <button class="btn btn-primary btn-lg" id="btnPrivacyReady">我准备好了，显示手牌</button>
+    </div>
+  </div>
+
+  <!-- 图鉴 / 规则 / 原图预览 -->
+  <div class="modal-backdrop" id="infoModal" style="display:none;">
+    <div class="modal-card modal-wide parchment-panel">
+      <div class="modal-header">
+        <h3 id="infoModalTitle">信息</h3>
+        <button class="btn btn-ghost btn-sm" id="btnCloseInfoModal">✕ 关闭</button>
+      </div>
+      <div class="modal-scroll" id="infoModalContent"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="static/cards_data.js"></script>
+  <script src="static/local_engine.js"></script>
+  <script src="static/pages_app.js"></script>
+</body>
+</html>
