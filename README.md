@@ -1,3 +1,13 @@
+---
+title: 不知道卡牌对战桌游
+emoji: 🃏
+colorFrom: yellow
+colorTo: green
+sdk: docker
+app_port: 8765
+pinned: false
+---
+
 # 《不知道》卡牌对战桌游网页版
 
 零第三方依赖的 Python 3.12 + 原生 HTML/CSS/JS 网页对战桌游，完整收录 30 张事件牌、20 张能力牌、40 张道具牌（共 90 张原版卡牌），支持：
