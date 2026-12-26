@@ -444,6 +444,7 @@
 
   function leaveRoom() {
     cleanupPeer();
+    if (window.BZUI) BZUI.reset();
     state.roomId = null;
     state.playerId = null;
     state.engine = null;
@@ -531,6 +532,7 @@
     renderLogs(gs.logs);
     renderPlayerDock(gs, me);
     renderPendingModal(gs, me);
+    if (window.BZUI) BZUI.enhance(gs, me);
   }
 
   function renderOpponents(gs, myId) {
@@ -544,18 +546,14 @@
       card.innerHTML = `
         <div class="opp-head">
           <div class="opp-name">
-            ${escapeHtml(p.name)}
+            ${BZUI.avatar(p)}${escapeHtml(p.name)}
             ${p.is_ai ? '<span class="badge badge-ai">AI</span>' : ""}
             ${isTurn ? '<span class="badge badge-turn">回合中</span>' : ""}
             ${!p.alive ? '<span class="badge badge-dead">已阵亡</span>' : ""}
           </div>
           <span class="stat-hand">🃏 ${p.hand_count}/5</span>
         </div>
-        <div class="stat-row">
-          <span class="stat-hp">❤️ ${p.hp}/${p.max_hp}</span>
-          <span class="stat-armor">🛡️ ${p.armor}/${p.max_armor}</span>
-          <span class="stat-coin">💰 ${p.coins}</span>
-        </div>
+        ${BZUI.oppStats(p)}
         <div class="mini-abilities">${abHtml || '<span style="font-size:11px;color:#8a7a66;">无生效能力</span>'}${renderFlags(p.flags)}</div>
       `;
       row.appendChild(card);
@@ -713,12 +711,7 @@
     dock.innerHTML = `
       <div class="dock-top">
         <div class="dock-stats">
-          <span>👤 ${escapeHtml(me.name)}${isMyTurn ? ' <span class="badge badge-turn">你的回合</span>' : ""}</span>
-          <span class="stat-hp">❤️ ${me.hp}/${me.max_hp}</span>
-          <span class="stat-armor">🛡️ ${me.armor}/${me.max_armor}</span>
-          <span class="stat-coin">💰 ${me.coins}</span>
-          <span style="font-size:13px;color:#5f4e3c;">出牌：${f.item_plays_used || 0}/${f.item_plays_limit || 1}</span>
-          <span style="font-size:13px;color:#5f4e3c;">总价：${handCostSum}</span>
+          ${BZUI.myStats(me, f, handCostSum, isMyTurn)}
           ${renderFlags(f)}
         </div>
         <div class="dock-actions">${actionBtns}</div>

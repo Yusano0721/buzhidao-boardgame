@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>《不知道》卡牌对战桌游</title>
-  <link rel="stylesheet" href="static/style.css" />
+  <link rel="stylesheet" href="static/style.css?v=3" />
 </head>
 <body>
   <div id="app">
@@ -33,6 +33,11 @@
     <!-- ============ 大厅视图 ============ -->
     <main id="lobbyView" class="lobby-view">
       <section class="hero-card parchment-panel">
+        <div class="hero-fan" aria-hidden="true">
+          <img src="static/cards/abilities/加速术.png" alt="" />
+          <img src="static/cards/items/牌背.png" alt="" />
+          <img src="static/cards/items/10%20%20小刀.png" alt="" />
+        </div>
         <div class="hero-ornament">❖ 复古策略 · 随机事件 · 心理博弈 ❖</div>
         <h1>《不知道》卡牌对战</h1>
         <p class="hero-desc">
@@ -188,8 +193,9 @@
   <div id="toast" class="toast"></div>
 
   <script src="static/mqtt.min.js?v=2"></script>
+  <script src="static/ui_helpers.js?v=3"></script>
   <script src="static/cards_data.js?v=2"></script>
   <script src="static/local_engine.js?v=2"></script>
-  <script src="static/pages_app.js?v=2"></script>
+  <script src="static/pages_app.js?v=3"></script>
 </body>
 </html>
