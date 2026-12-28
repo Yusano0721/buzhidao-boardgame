@@ -52,7 +52,17 @@
   }
 
   /* ---------------- render 后增强（含音效 + 13点/顺子高亮） ---------------- */
-  const mem = { stats: {}, turnKey: null, diceKey: null, lastLogText: null, gameOverPlayed: false };
+  const mem = {
+    stats: {},
+    turnKey: null,
+    diceKey: null,
+    diceSeen: false,
+    diceHideTimer: null,
+    diceRollTimer: null,
+    bannerTimer: null,
+    lastLogText: null,
+    gameOverPlayed: false,
+  };
 
   function findArithmeticTripleIndices(costs) {
     const items = costs.map((v, i) => ({ v: Number(v || 0), i })).sort((a, b) => a.v - b.v);
@@ -170,6 +180,8 @@
     el.classList.remove("show");
     void el.offsetWidth;
     el.classList.add("show");
+    clearTimeout(mem.bannerTimer);
+    mem.bannerTimer = setTimeout(() => el.classList.remove("show"), 1800);
   }
 
   function floatNum(anchor, text, cls) {
@@ -184,6 +196,21 @@
     n.style.top = `${a.top - h.top - 6}px`;
     host.appendChild(n);
     setTimeout(() => n.remove(), 1400);
+  }
+
+  function triggerOnceClass(el, cls, ms) {
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+    const key = `_tm_${cls}`;
+    clearTimeout(el[key]);
+    const clear = () => {
+      clearTimeout(el[key]);
+      el.classList.remove(cls);
+    };
+    el.addEventListener("animationend", clear, { once: true });
+    el[key] = setTimeout(clear, ms);
   }
 
   function diffStats(gs) {
@@ -202,15 +229,10 @@
       if (dCo) floatNum(pick(".stat-coin"), `${dCo > 0 ? "+" : ""}${dCo}`, "coin");
       if (dHp < 0) {
         anyDmg = true;
-        scope.classList.remove("hit-shake");
-        void scope.offsetWidth;
-        scope.classList.add("hit-shake");
+        triggerOnceClass(scope, "hit-shake", 500);
       } else if (dHp > 0) anyHeal = true;
       if (dAr < 0) {
-        const arEl = pick(".stat-armor");
-        arEl.classList.remove("armor-break");
-        void arEl.offsetWidth;
-        arEl.classList.add("armor-break");
+        triggerOnceClass(pick(".stat-armor"), "armor-break", 620);
       } else if (dAr > 0) anyArmor = true;
       if (dCo > 0) anyCoin = true;
     });
@@ -358,17 +380,47 @@
       });
     }
 
-    // 骰子
+    // 骰子（仅在新 seq 出现时展示、播放一次动画并在 2.8s 后自动隐藏；绝不拼接 gs.version）
     const dice = document.getElementById("diceWidget");
-    if (dice && gs.last_dice) {
-      const key = JSON.stringify(gs.last_dice) + gs.version;
-      if (key !== mem.diceKey && mem.diceKey !== null) {
-        dice.classList.remove("roll");
-        void dice.offsetWidth;
-        dice.classList.add("roll");
-        if (window.BZSFX) window.BZSFX.dice();
+    if (dice) {
+      if (!gs.last_dice) {
+        if (!mem.diceSeen) mem.diceSeen = true;
+        if (mem.diceKey === null) {
+          clearTimeout(mem.diceHideTimer);
+          clearTimeout(mem.diceRollTimer);
+          dice.style.display = "none";
+          dice.classList.remove("roll");
+        }
+      } else {
+        const key = gs.last_dice.seq != null
+          ? `seq:${gs.last_dice.seq}`
+          : `${gs.turn_number}|${gs.last_dice.player_id}|${gs.last_dice.value}|${gs.last_dice.reason}`;
+        if (!mem.diceSeen) {
+          // 首次进房快照：仅记录当前骰子，不重复弹出历史动画
+          mem.diceSeen = true;
+          mem.diceKey = key;
+          dice.style.display = "none";
+          dice.classList.remove("roll");
+        } else if (key !== mem.diceKey) {
+          mem.diceKey = key;
+          const face = document.getElementById("diceFace");
+          const info = document.getElementById("diceInfo");
+          if (face) face.textContent = `🎲 ${gs.last_dice.value}`;
+          if (info) info.textContent = `${gs.last_dice.player_name} · ${gs.last_dice.reason}`;
+          dice.style.display = "block";
+          clearTimeout(mem.diceRollTimer);
+          clearTimeout(mem.diceHideTimer);
+          dice.classList.remove("roll");
+          void dice.offsetWidth;
+          dice.classList.add("roll");
+          if (window.BZSFX) window.BZSFX.dice();
+          mem.diceRollTimer = setTimeout(() => dice.classList.remove("roll"), 780);
+          mem.diceHideTimer = setTimeout(() => {
+            dice.classList.remove("roll");
+            dice.style.display = "none";
+          }, 2800);
+        }
       }
-      mem.diceKey = key;
     }
 
     // 回合横幅
@@ -403,8 +455,23 @@
     mem.stats = {};
     mem.turnKey = null;
     mem.diceKey = null;
+    mem.diceSeen = false;
     mem.lastLogText = null;
     mem.gameOverPlayed = false;
+    clearTimeout(mem.diceHideTimer);
+    clearTimeout(mem.diceRollTimer);
+    clearTimeout(mem.bannerTimer);
+    const dice = document.getElementById("diceWidget");
+    if (dice) {
+      dice.classList.remove("roll");
+      dice.style.display = "none";
+    }
+    const banner = document.getElementById("turnBanner");
+    if (banner) banner.classList.remove("show");
+    document.querySelectorAll(".hit-shake, .armor-break").forEach((el) => {
+      el.classList.remove("hit-shake", "armor-break");
+    });
+    document.querySelectorAll(".float-num").forEach((el) => el.remove());
     document.body.classList.remove("bz-my-turn");
   }
 

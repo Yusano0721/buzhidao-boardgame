@@ -254,6 +254,7 @@
       this.winner_team = null;
       this.logs = [];
       this.last_dice = null;
+      this._dice_seq = 0;
       this.opened_shop_this_turn = false;
       this.recent_plays = [];
       this._play_seq = 0;
@@ -593,12 +594,18 @@
       this.checkGameOver();
     }
 
+    _setLastDice(data) {
+      this._dice_seq += 1;
+      data.seq = this._dice_seq;
+      this.last_dice = data;
+    }
+
     // ---------------- 掷骰管线 ----------------
     requestDice(pid, reason, callback, allowMod = true) {
       const p = this.getPlayer(pid);
       if (!allowMod) {
         const val = randInt(1, 6);
-        this.last_dice = { player_id: pid, player_name: p.name, value: val, reason, secret: true };
+        this._setLastDice({ player_id: pid, player_name: p.name, value: val, reason, secret: true });
         callback(val);
         return;
       }
@@ -610,7 +617,7 @@
       const afterOwnRoll = (val) => {
         p.stats.dice_rolls += 1;
         p.stats.dice_sum += val;
-        this.last_dice = { player_id: pid, player_name: p.name, value: val, reason };
+        this._setLastDice({ player_id: pid, player_name: p.name, value: val, reason });
         this.log(`🎲 ${p.name} 为「${reason}」掷出了 ${val} 点！`, "dice");
         const interrupters = this.otherAlivePlayers(pid).filter((op) =>
           op.hand.some((c) => c.id === "item_yuchujingren" && !op.blocked_card_uids.has(c.uid))
@@ -638,7 +645,7 @@
               if (ci >= 0) op.hand.splice(ci, 1);
               this.discardCard(card);
               const nv = randInt(1, 6);
-              this.last_dice = { player_id: op.id, player_name: op.name, value: nv, reason: `语出惊人改判(${reason})` };
+              this._setLastDice({ player_id: op.id, player_name: op.name, value: nv, reason: `语出惊人改判(${reason})` });
               this.log(`🗣️ ${op.name} 打出【语出惊人】，重掷出 ${nv} 点覆盖了 ${p.name} 的 ${curVal} 点！`, "dice");
               op.stats.counters_used += 1;
               this._triggerAfterItemPlayed(op, card, null, true);
@@ -869,7 +876,7 @@
       }, (res) => {
         if (res.choice === "skip") { this._advanceToNextPlayer(); return; }
         const val = randInt(1, 6);
-        this.last_dice = { player_id: p.id, player_name: `👻${p.name}`, value: val, reason: "幽灵袭击" };
+        this._setLastDice({ player_id: p.id, player_name: `👻${p.name}`, value: val, reason: "幽灵袭击" });
         if (val >= 5) {
           this.log(`👻 ${p.name} 掷出了 ${val} 点！可以对一名存活玩家造成 1 点伤害！`, "dice");
           const alive = this.alivePlayers();
@@ -1112,7 +1119,7 @@
           ],
         }, (res) => {
           const responses = res.responses || {};
-          this.last_dice = { player_id: p.id, player_name: "暗骰", value: secretVal, reason: "出不去的房间" };
+          this._setLastDice({ player_id: p.id, player_name: "暗骰", value: secretVal, reason: "出不去的房间" });
           this.log(`🎲 暗骰揭晓：${secretVal} 点（${isOdd ? "单数" : "双数"}）！`, "dice");
           this.alivePlayers().forEach((pl) => {
             const g = (responses[pl.id] || {}).choice || "odd";

@@ -214,6 +214,7 @@ class GameEngine:
         self.winner_team: Optional[str] = None
         self.logs: List[Dict[str, Any]] = []
         self.last_dice: Optional[Dict[str, Any]] = None
+        self._dice_seq: int = 0
         self.opened_shop_this_turn: bool = False
         self.recent_plays: List[Dict[str, Any]] = []
         self._play_seq: int = 0
@@ -616,6 +617,11 @@ class GameEngine:
         self.check_game_over()
 
     # ---------------------- 掷骰管线 ----------------------
+    def _set_last_dice(self, data: Dict[str, Any]):
+        self._dice_seq += 1
+        data["seq"] = self._dice_seq
+        self.last_dice = data
+
     def request_dice(
         self,
         pid: str,
@@ -626,7 +632,7 @@ class GameEngine:
         p = self.get_player(pid)
         if not allow_mod:
             val = random.randint(1, 6)
-            self.last_dice = {"player_id": pid, "player_name": p.name, "value": val, "reason": reason, "secret": True}
+            self._set_last_dice({"player_id": pid, "player_name": p.name, "value": val, "reason": reason, "secret": True})
             callback(val)
             return
 
@@ -637,7 +643,7 @@ class GameEngine:
         def after_own_roll(val: int):
             p.stats["dice_rolls"] += 1
             p.stats["dice_sum"] += val
-            self.last_dice = {"player_id": pid, "player_name": p.name, "value": val, "reason": reason}
+            self._set_last_dice({"player_id": pid, "player_name": p.name, "value": val, "reason": reason})
             self.log(f"🎲 {p.name} 为「{reason}」掷出了 {val} 点！", "dice")
             # 检查其他玩家是否持有「语出惊人」（2v2 允许队友使用以帮队友改烂骰子）
             interrupters = [
@@ -666,12 +672,12 @@ class GameEngine:
                         op.hand.remove(card)
                         self.discard_card(card)
                         new_val = random.randint(1, 6)
-                        self.last_dice = {
+                        self._set_last_dice({
                             "player_id": op.id,
                             "player_name": op.name,
                             "value": new_val,
                             "reason": f"语出惊人改判({reason})",
-                        }
+                        })
                         self.log(f"🗣️ {op.name} 打出【语出惊人】，重掷出 {new_val} 点覆盖了 {p.name} 的 {current_val} 点！", "dice")
                         op.stats["counters_used"] += 1
                         self._trigger_after_item_played(op, card, from_reaction=True)
@@ -957,7 +963,7 @@ class GameEngine:
                 self._advance_to_next_player()
                 return
             val = random.randint(1, 6)
-            self.last_dice = {"player_id": p.id, "player_name": f"👻{p.name}", "value": val, "reason": "幽灵袭击"}
+            self._set_last_dice({"player_id": p.id, "player_name": f"👻{p.name}", "value": val, "reason": "幽灵袭击"})
             if val >= 5:
                 self.log(f"👻 {p.name} 掷出了 {val} 点！可以对一名存活玩家造成 1 点伤害！", "dice")
                 alive = self.alive_players()
@@ -1272,7 +1278,7 @@ class GameEngine:
             def on_guess(res: Dict[str, Any]):
                 responses = res.get("responses", {})
                 parity = "单数" if is_odd else "双数"
-                self.last_dice = {"player_id": p.id, "player_name": "暗骰", "value": secret_val, "reason": "出不去的房间"}
+                self._set_last_dice({"player_id": p.id, "player_name": "暗骰", "value": secret_val, "reason": "出不去的房间"})
                 self.log(f"🎲 暗骰揭晓：{secret_val} 点（{parity}）！", "dice")
                 for pl in self.alive_players():
                     guess = responses.get(pl.id, {}).get("choice", "odd")

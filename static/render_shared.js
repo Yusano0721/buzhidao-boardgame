@@ -159,6 +159,8 @@
       bloodMoonShown: false,
       tourDone: loadPref("tourDone", false),
       tourActive: false,
+      tourPaused: false,
+      tourTimer: null,
       tourStep: 0,
     };
 
@@ -239,8 +241,9 @@
         $("btnReplayTour").addEventListener("click", () => {
           if (menu) menu.classList.remove("open");
           ui.tourDone = false;
+          ui.tourPaused = false;
           savePref("tourDone", false);
-          if (ui.lastGs) startTour();
+          if (ui.lastGs) startTour(true);
           else showToast("进入对局后将自动展示新手引导");
         });
       }
@@ -1559,17 +1562,67 @@
       { sel: ".log-column", title: "④ 分组可筛选战报", text: "战报按回合自动分组，可筛选「与我相关」或「只看伤害」；手机竖屏时点击战报标题即可展开或收起。" },
     ];
 
-    function removeTour() {
-      const old = $("bzTourLayer");
-      if (old) old.remove();
+    function clearTourTimer() {
+      if (ui.tourTimer) {
+        clearTimeout(ui.tourTimer);
+        ui.tourTimer = null;
+      }
+    }
+
+    function removeTour(keepStep) {
+      clearTourTimer();
+      const oldLayer = $("bzTourLayer");
+      if (oldLayer) oldLayer.remove();
+      const oldPop = $("bzTourPopover");
+      if (oldPop) oldPop.remove();
       document.querySelectorAll(".tour-focus").forEach((el) => el.classList.remove("tour-focus"));
-      ui.tourActive = false;
+      if (!keepStep) {
+        ui.tourActive = false;
+        ui.tourPaused = false;
+      }
+    }
+
+    function positionTourPopover(pop, target) {
+      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+      const rect = target.getBoundingClientRect();
+      const pw = Math.min(340, vw - 24);
+      pop.style.width = `${pw}px`;
+      const ph = Math.min(pop.offsetHeight || 160, vh - 24);
+      const left = Math.max(12, Math.min(vw - pw - 12, rect.left + rect.width / 2 - pw / 2));
+
+      let top;
+      const spaceAbove = rect.top - 16;
+      const spaceBelow = vh - rect.bottom - 16;
+      if (spaceAbove >= ph) {
+        top = rect.top - ph - 12;
+      } else if (spaceBelow >= ph) {
+        top = rect.bottom + 12;
+      } else {
+        top = Math.max(12, Math.min(vh - ph - 12, (vh - ph) / 2));
+      }
+      top = Math.max(12, Math.min(vh - ph - 12, top));
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
     }
 
     function renderTourStep() {
-      removeTour();
+      if (ui.tourDone) {
+        removeTour(false);
+        return;
+      }
+      // 若当前存在首回合事件/选择弹窗，暂缓展示，等弹窗结束后再恢复，避免遮挡
+      if (ui.lastGs && ui.lastGs.pending) {
+        removeTour(true);
+        ui.tourActive = true;
+        ui.tourPaused = true;
+        return;
+      }
+      removeTour(true);
       if (ui.tourStep >= TOUR_STEPS.length) {
         ui.tourDone = true;
+        ui.tourActive = false;
+        ui.tourPaused = false;
         savePref("tourDone", true);
         return;
       }
@@ -1580,14 +1633,27 @@
         renderTourStep();
         return;
       }
-      ui.tourActive = true;
-      target.classList.add("tour-focus");
-      const rect = target.getBoundingClientRect();
 
+      // 将目标滚动到可视区域内，避免手机端气泡落到屏幕外
+      try {
+        target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      } catch (e) {
+        try { target.scrollIntoView(false); } catch (e2) {}
+      }
+
+      ui.tourActive = true;
+      ui.tourPaused = false;
+      target.classList.add("tour-focus");
+
+      // 背景遮罩和气泡分离挂载到 body，避免 .tour-focus (z-index: 185) 反过来压住气泡
       const layer = document.createElement("div");
       layer.id = "bzTourLayer";
       layer.className = "tour-layer";
+      layer.setAttribute("aria-hidden", "true");
+      document.body.appendChild(layer);
+
       const pop = document.createElement("div");
+      pop.id = "bzTourPopover";
       pop.className = "tour-popover parchment-panel";
       pop.innerHTML = `
         <div class="tour-step-tag">新手引导 ${ui.tourStep + 1} / ${TOUR_STEPS.length}</div>
@@ -1598,21 +1664,13 @@
           <button type="button" class="btn btn-primary btn-sm" id="btnTourNext">${ui.tourStep === TOUR_STEPS.length - 1 ? "我知道了" : "下一步 →"}</button>
         </div>
       `;
-      layer.appendChild(pop);
-      document.body.appendChild(layer);
-
-      // 计算气泡位置
-      const pw = Math.min(340, window.innerWidth - 24);
-      const left = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.left + rect.width / 2 - pw / 2));
-      const above = rect.top > 200;
-      const top = above ? Math.max(12, rect.top - pop.offsetHeight - 14) : Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 14);
-      pop.style.left = `${left}px`;
-      pop.style.top = `${top}px`;
+      document.body.appendChild(pop);
+      positionTourPopover(pop, target);
 
       $("btnTourSkip").addEventListener("click", () => {
         ui.tourDone = true;
         savePref("tourDone", true);
-        removeTour();
+        removeTour(false);
       });
       $("btnTourNext").addEventListener("click", () => {
         ui.tourStep += 1;
@@ -1620,9 +1678,20 @@
       });
     }
 
-    function startTour() {
+    function startTour(manual = false) {
+      if (ui.tourDone) return;
+      if (!manual && window.innerWidth <= 768) {
+        // 手机端不自动弹出教程，避免遮挡或卡住操作，玩家可在「设置」里手动查看
+        return;
+      }
+      if (!manual && (ui.tourActive || ui.tourTimer)) return;
+      clearTourTimer();
       ui.tourStep = 0;
-      setTimeout(renderTourStep, 500);
+      ui.tourPaused = false;
+      ui.tourTimer = setTimeout(() => {
+        ui.tourTimer = null;
+        renderTourStep();
+      }, manual ? 80 : 650);
     }
 
     // ============ D1 键盘快捷键 ============
@@ -1788,14 +1857,7 @@
       if ($("cntAbilityDeck")) $("cntAbilityDeck").textContent = gs.ability_deck_count ?? 0;
       $("cntDiscard").textContent = gs.discard_count;
 
-      if (gs.last_dice) {
-        $("diceWidget").style.display = "block";
-        $("diceFace").textContent = `🎲 ${gs.last_dice.value}`;
-        $("diceInfo").textContent = `${gs.last_dice.player_name} · ${gs.last_dice.reason}`;
-      } else {
-        $("diceWidget").style.display = "none";
-      }
-
+      // 骰子展示与自动隐藏统一交由 BZUI.enhance 按 seq 控制，防止重复跳动或残留
       renderOpponents(gs, me);
       renderCenterStage(gs, me);
       renderLogs(gs, me);
@@ -1804,8 +1866,22 @@
       refreshDamagePreviews();
       if (window.BZUI) BZUI.enhance(gs, me);
 
-      if (!ui.tourDone && !ui.tourActive && gs.phase !== "game_over") {
-        startTour();
+      if (ui.tourPaused && !gs.pending && gs.phase !== "game_over") {
+        ui.tourPaused = false;
+        renderTourStep();
+      } else if (ui.tourActive && !ui.tourPaused && gs.pending) {
+        removeTour(true);
+        ui.tourActive = true;
+        ui.tourPaused = true;
+      } else if (
+        !ui.tourDone &&
+        !ui.tourActive &&
+        !ui.tourTimer &&
+        !gs.pending &&
+        (gs.phase === "prepare" || gs.phase === "action") &&
+        window.innerWidth > 768
+      ) {
+        startTour(false);
       }
     }
 
@@ -1818,7 +1894,8 @@
 
     function reset() {
       clearEndArm();
-      removeTour();
+      removeTour(false);
+      clearTimeout(showStageTicker._t);
       ui.hoveredCardId = null;
       ui.lastGs = null;
       ui.lastMe = null;
@@ -1831,6 +1908,12 @@
       ui.pendingSignature = null;
       ui.collapsedTurns.clear();
       ui.bloodMoonShown = false;
+      const dice = $("diceWidget");
+      if (dice) {
+        dice.classList.remove("roll");
+        dice.style.display = "none";
+      }
+      document.querySelectorAll(".stage-log-ticker").forEach((el) => el.remove());
       const dock = $("playerDock");
       if (dock) dock.innerHTML = "";
       const row = $("opponentsRow");

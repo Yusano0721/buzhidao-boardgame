@@ -2089,12 +2089,14 @@ body.bz-my-turn .player-dock {
   100% { transform: translateY(340px) rotate(520deg); opacity: 0; }
 }
 
-/* C4 新手引导气泡 */
-.tour-layer { position: fixed; inset: 0; z-index: 180; background: rgba(10, 6, 3, 0.42); }
+/* C4 新手引导气泡（背景不拦截点击，气泡独立挂在 body 上保证始终高于 .tour-focus） */
+.tour-layer { position: fixed; inset: 0; z-index: 180; background: rgba(10, 6, 3, 0.36); pointer-events: none; }
 .tour-focus { position: relative; z-index: 185 !important; box-shadow: 0 0 0 3px var(--gold-bright), 0 0 28px rgba(240, 204, 120, 0.85) !important; border-radius: 10px; }
 .tour-popover {
   position: fixed; width: min(340px, calc(100vw - 24px));
-  padding: 14px 16px; z-index: 190;
+  max-height: calc(100dvh - 24px); overflow-y: auto;
+  padding: 14px 16px; z-index: 195;
+  pointer-events: auto;
   animation: popIn 0.2s ease;
 }
 .tour-step-tag { font-size: 11px; font-weight: 900; color: var(--gold-dark); letter-spacing: 1px; margin-bottom: 4px; }
