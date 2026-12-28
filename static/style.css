@@ -1108,10 +1108,12 @@ body.blood-moon-active .table-middle {
   animation: playablePulse 1.6s ease-in-out infinite;
 }
 .game-card.type-ability.playable::before { border-color: #c9a4f0; box-shadow: 0 0 14px rgba(180, 130, 240, 0.7); }
-.game-card.playable:hover {
-  transform: translateY(-10px) scale(1.04);
-  z-index: 10;
-  box-shadow: inset 0 0 0 3px #fdf6e6, inset 0 0 0 4px var(--gold), 0 16px 30px rgba(0, 0, 0, 0.45);
+@media (hover: hover) and (pointer: fine) {
+  .game-card.playable:hover {
+    transform: translateY(-10px) scale(1.04);
+    z-index: 10;
+    box-shadow: inset 0 0 0 3px #fdf6e6, inset 0 0 0 4px var(--gold), 0 16px 30px rgba(0, 0, 0, 0.45);
+  }
 }
 @keyframes playablePulse { 50% { opacity: 0.55; } }
 .game-card.disabled-card { filter: saturate(0.6) brightness(0.92); }
@@ -1344,17 +1346,19 @@ body.bz-my-turn .player-dock {
 .game-card.card-enter {
   animation: drawIn 0.36s cubic-bezier(.2,.8,.2,1) both;
 }
-.hand-cards.fan > .game-card:hover {
-  transform: rotate(0deg) translateY(-42px) scale(1.36) !important;
-  z-index: 60 !important;
-  box-shadow: inset 0 0 0 3px #fdf6e6, inset 0 0 0 4px var(--gold-bright), 0 26px 46px rgba(0, 0, 0, 0.62);
-}
-.hand-cards.fan > .game-card:hover .card-effect-text {
-  max-height: 220px;
-  overflow-y: visible;
-}
-.hand-cards.fan > .game-card:hover .card-flavor-hover {
-  display: block;
+@media (hover: hover) and (pointer: fine) {
+  .hand-cards.fan > .game-card:hover {
+    transform: rotate(0deg) translateY(-42px) scale(1.36) !important;
+    z-index: 60 !important;
+    box-shadow: inset 0 0 0 3px #fdf6e6, inset 0 0 0 4px var(--gold-bright), 0 26px 46px rgba(0, 0, 0, 0.62);
+  }
+  .hand-cards.fan > .game-card:hover .card-effect-text {
+    max-height: 220px;
+    overflow-y: visible;
+  }
+  .hand-cards.fan > .game-card:hover .card-flavor-hover {
+    display: block;
+  }
 }
 @keyframes drawIn { from { opacity: 0; translate: 0 36px; } }
 
@@ -1838,7 +1842,9 @@ body.bz-my-turn .player-dock {
   border: 1px solid var(--gold);
   pointer-events: none;
 }
-.game-card:hover .card-reason-tip { display: block; }
+@media (hover: hover) and (pointer: fine) {
+  .game-card:hover .card-reason-tip { display: block; }
+}
 .card-flavor-hover {
   display: none;
   margin-top: 4px; padding-top: 4px;
@@ -2152,11 +2158,45 @@ body.blood-moon-active::before {
 .catalog-ev-flavor { font-size: 12px; color: var(--ink-soft); font-style: italic; margin-bottom: 6px; }
 .catalog-ev-eff { font-size: 12.5px; white-space: pre-line; line-height: 1.55; }
 
-/* 手机竖屏对新增组件的适配 */
+/* 手机竖屏对新增组件的适配（置于样式末尾，确保不被旧 760px 块覆盖） */
 @media (max-width: 768px) {
+  .topbar {
+    position: static;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .center-stage, .player-dock, .opponents-row, .log-column {
+    scroll-margin-top: 12px;
+  }
+  .opponent-card:only-child {
+    flex: 1 1 100% !important;
+    max-width: 100%;
+  }
+  .log-column {
+    max-height: 44px !important;
+    overflow: hidden;
+  }
+  .log-column.mobile-open {
+    max-height: 260px !important;
+  }
+  .log-column:not(.mobile-open) .log-filter-bar,
+  .log-column:not(.mobile-open) .log-list {
+    display: none;
+  }
   .event-banner-card { flex-direction: column; gap: 10px; }
   .event-thumb { width: 100%; height: 120px; }
   .btn-kbd, .card-kbd { display: none; }
-  .hand-cards.fan > .game-card:hover { transform: none !important; }
+  .hand-cards.fan > .game-card:hover,
+  .game-card.playable:hover {
+    transform: none !important;
+    z-index: auto !important;
+  }
+  .card-reason-tip { display: none !important; }
   .ab-popover { left: auto; right: 0; width: 220px; }
+  .turn-banner { top: 20%; }
+  .turn-banner-inner {
+    font-size: 20px;
+    letter-spacing: 3px;
+    padding: 10px 28px;
+  }
 }

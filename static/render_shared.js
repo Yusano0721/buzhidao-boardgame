@@ -109,8 +109,12 @@
   }
 
   function highlightEffectHtml(text) {
-    let html = escapeHtml(text || "");
-    html = html.replace(/(不计入出牌次数|失去生命|伤害|护甲|金币|生命|鞭尸)/g, (m) => {
+    const escaped = escapeHtml(text || "");
+    // 单遍替换，避免后续数字正则二次破坏已生成的 title 属性 HTML
+    return escaped.replace(/(不计入出牌次数|失去生命|伤害|护甲|金币|生命|鞭尸|[+-]?\d+)/g, (m) => {
+      if (/^[+-]?\d+$/.test(m)) {
+        return `<strong class="kw-num">${m}</strong>`;
+      }
       let cls = "kw-neutral";
       if (m === "伤害" || m === "失去生命" || m === "鞭尸") cls = "kw-dmg";
       else if (m === "护甲") cls = "kw-armor";
@@ -120,8 +124,6 @@
       const tip = GLOSSARY[m] ? ` title="${escapeAttr(GLOSSARY[m])}"` : "";
       return `<span class="kw ${cls}"${tip}>${m}</span>`;
     });
-    html = html.replace(/([+-]?\d+)/g, '<strong class="kw-num">$1</strong>');
-    return html;
   }
 
   function teamBadgeHtml(team, isMate) {
