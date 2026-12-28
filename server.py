@@ -36,10 +36,11 @@ def get_lan_ip() -> str:
 
 
 class Room:
-    def __init__(self, room_id: str, mode: str = "solo", game_mode: str = "ffa"):
+    def __init__(self, room_id: str, mode: str = "solo", game_mode: str = "ffa", reveal_teammate_hand: bool = True):
         self.room_id = room_id
         self.mode = mode  # "solo" (人机), "hotseat" (本地热座), "online" (联机房间)
         self.game_mode = "2v2" if game_mode == "2v2" else "ffa"
+        self.reveal_teammate_hand = bool(reveal_teammate_hand)
         self.created_at = time.time()
         self.lock = threading.RLock()
         self.seats: List[Dict[str, Any]] = []
@@ -52,11 +53,29 @@ class Room:
             idx = len(self.seats)
             pid = f"p{idx + 1}"
             token = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
-            team = ("red" if idx % 2 == 0 else "blue") if self.game_mode == "2v2" else None
+            if self.game_mode == "2v2":
+                red_cnt = sum(1 for s in self.seats if s.get("team") == "red")
+                blue_cnt = sum(1 for s in self.seats if s.get("team") == "blue")
+                team = "red" if red_cnt <= blue_cnt else "blue"
+            else:
+                team = None
             seat = {"id": pid, "name": name.strip() or f"玩家{idx+1}", "is_ai": is_ai, "token": token, "team": team}
             self.seats.append(seat)
             self.broadcast()
             return seat
+
+    def toggle_seat_team(self, pid: str) -> Dict[str, Any]:
+        with self.lock:
+            if self.engine is not None:
+                return {"ok": False, "error": "游戏已经开始，无法更换队伍"}
+            if self.game_mode != "2v2":
+                return {"ok": False, "error": "仅 2v2 模式支持切换队伍"}
+            seat = next((s for s in self.seats if s["id"] == pid), None)
+            if not seat:
+                return {"ok": False, "error": "席位不存在"}
+            seat["team"] = "blue" if seat.get("team") == "red" else "red"
+            self.broadcast()
+            return {"ok": True, "team": seat["team"]}
 
     def remove_seat(self, pid: str):
         with self.lock:
@@ -67,11 +86,16 @@ class Room:
 
     def start_game(self) -> Dict[str, Any]:
         with self.lock:
-            if self.game_mode == "2v2" and len(self.seats) != 4:
-                return {"ok": False, "error": "2v2 组队模式需要正好 4 名玩家（可添加 AI 补位）"}
+            if self.game_mode == "2v2":
+                if len(self.seats) != 4:
+                    return {"ok": False, "error": "2v2 组队模式需要正好 4 名玩家（可添加 AI 补位）"}
+                red_cnt = sum(1 for s in self.seats if s.get("team") == "red")
+                blue_cnt = sum(1 for s in self.seats if s.get("team") == "blue")
+                if red_cnt != 2 or blue_cnt != 2:
+                    return {"ok": False, "error": f"请先调整队伍至红队 2 人、蓝队 2 人（当前红 {red_cnt} / 蓝 {blue_cnt}）"}
             if len(self.seats) < 2:
                 return {"ok": False, "error": "至少需要 2 名玩家才能开始游戏"}
-            self.engine = GameEngine(self.seats, game_mode=self.game_mode)
+            self.engine = GameEngine(self.seats, game_mode=self.game_mode, reveal_teammate_hand=self.reveal_teammate_hand)
             self.broadcast()
             self._schedule_ai()
             return {"ok": True}
@@ -82,7 +106,7 @@ class Room:
                 return {"ok": False, "error": "2v2 模式需要 4 名玩家"}
             if len(self.seats) < 2:
                 return {"ok": False, "error": "玩家不足"}
-            self.engine = GameEngine(self.seats, game_mode=self.game_mode)
+            self.engine = GameEngine(self.seats, game_mode=self.game_mode, reveal_teammate_hand=self.reveal_teammate_hand)
             self.broadcast()
             self._schedule_ai()
             return {"ok": True}
@@ -146,6 +170,7 @@ class Room:
                 "room_id": self.room_id,
                 "mode": self.mode,
                 "game_mode": self.game_mode,
+                "reveal_teammate_hand": self.reveal_teammate_hand,
                 "started": self.engine is not None,
                 "seats": [{"id": s["id"], "name": s["name"], "is_ai": s["is_ai"], "team": s.get("team")} for s in self.seats],
                 "viewer_id": effective_viewer,
@@ -179,14 +204,14 @@ class RoomManager:
         self.lock = threading.RLock()
         self.rooms: Dict[str, Room] = {}
 
-    def create_room(self, mode: str, host_name: str, ai_count: int = 1, hotseat_names: Optional[List[str]] = None, game_mode: str = "ffa") -> Dict[str, Any]:
+    def create_room(self, mode: str, host_name: str, ai_count: int = 1, hotseat_names: Optional[List[str]] = None, game_mode: str = "ffa", reveal_teammate_hand: bool = True) -> Dict[str, Any]:
         with self.lock:
             while True:
                 rid = "".join(random.choices(string.ascii_uppercase + string.digits, k=4))
                 if rid not in self.rooms:
                     break
             gmode = "2v2" if game_mode == "2v2" else "ffa"
-            room = Room(rid, mode=mode, game_mode=gmode)
+            room = Room(rid, mode=mode, game_mode=gmode, reveal_teammate_hand=reveal_teammate_hand)
             self.rooms[rid] = room
 
             if mode == "solo":
@@ -464,7 +489,8 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
             ai_count = int(body.get("ai_count", 1))
             hotseat_names = body.get("hotseat_names")
             game_mode = body.get("game_mode", "ffa")
-            res = ROOMS.create_room(mode=mode, host_name=host_name, ai_count=ai_count, hotseat_names=hotseat_names, game_mode=game_mode)
+            reveal_mate = bool(body.get("reveal_teammate_hand", True))
+            res = ROOMS.create_room(mode=mode, host_name=host_name, ai_count=ai_count, hotseat_names=hotseat_names, game_mode=game_mode, reveal_teammate_hand=reveal_mate)
             self._send_json(res)
             return
 
@@ -505,6 +531,11 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
             if action == "remove_seat":
                 room.remove_seat(body.get("player_id", ""))
                 self._send_json({"ok": True})
+                return
+
+            if action == "switch_team":
+                res = room.toggle_seat_team(body.get("player_id", ""))
+                self._send_json(res, 200 if res["ok"] else 400)
                 return
 
             if action == "start":

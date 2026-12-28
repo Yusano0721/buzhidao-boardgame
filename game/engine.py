@@ -146,8 +146,9 @@ class Player:
 
 
 class GameEngine:
-    def __init__(self, players_config: List[Dict[str, Any]], game_mode: str = "ffa"):
+    def __init__(self, players_config: List[Dict[str, Any]], game_mode: str = "ffa", reveal_teammate_hand: bool = True):
         self.game_mode = "2v2" if (game_mode == "2v2" and len(players_config) == 4) else "ffa"
+        self.reveal_teammate_hand = bool(reveal_teammate_hand) if self.game_mode == "2v2" else False
 
         ordered_cfg = list(players_config)
         if self.game_mode == "2v2":
@@ -3231,9 +3232,21 @@ class GameEngine:
                     pending_view["options"] = pending_view["per_player_options"][viewer_id]
                 del pending_view["per_player_options"]
 
+        viewer_team = self.player_map[viewer_id].team if (viewer_id and viewer_id in self.player_map) else None
+        players_view = []
+        for pl in self.players:
+            can_see = reveal_all or (viewer_id == pl.id) or (
+                self.game_mode == "2v2"
+                and self.reveal_teammate_hand
+                and viewer_team is not None
+                and pl.team == viewer_team
+            )
+            players_view.append(pl.to_public_dict(viewer_id=viewer_id, reveal_all=can_see))
+
         return {
             "version": self.version,
             "game_mode": self.game_mode,
+            "reveal_teammate_hand": self.reveal_teammate_hand,
             "turn_number": self.turn_number,
             "current_player_id": p.id,
             "phase": self.phase,
@@ -3252,6 +3265,6 @@ class GameEngine:
             "shop_items": shop_view,
             "last_dice": deepcopy(self.last_dice),
             "pending": pending_view,
-            "players": [pl.to_public_dict(viewer_id=viewer_id, reveal_all=reveal_all) for pl in self.players],
+            "players": players_view,
             "logs": self.logs[-50:],
         }

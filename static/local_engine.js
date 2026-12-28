@@ -202,8 +202,9 @@
   }
 
   class GameEngine {
-    constructor(playersConfig, gameMode = "ffa") {
+    constructor(playersConfig, gameMode = "ffa", revealTeammateHand = true) {
       this.game_mode = (gameMode === "2v2" && playersConfig.length === 4) ? "2v2" : "ffa";
+      this.reveal_teammate_hand = this.game_mode === "2v2" ? !!revealTeammateHand : false;
       let ordered = playersConfig.map((p) => ({ ...p }));
       if (this.game_mode === "2v2") {
         const reds = ordered.filter((p) => p.team === "red");
@@ -2440,9 +2441,17 @@
           delete pendView.per_player_options;
         }
       }
+      const viewerTeam = (viewerId && this.playerMap[viewerId]) ? this.playerMap[viewerId].team : null;
+      const playersView = this.players.map((pl) => {
+        const canSee = revealAll || viewerId === pl.id || (
+          this.game_mode === "2v2" && this.reveal_teammate_hand && viewerTeam && pl.team === viewerTeam
+        );
+        return pl.toPublicDict(viewerId, canSee);
+      });
       return {
         version: this.version,
         game_mode: this.game_mode,
+        reveal_teammate_hand: this.reveal_teammate_hand,
         turn_number: this.turn_number,
         current_player_id: p.id,
         phase: this.phase,
@@ -2461,7 +2470,7 @@
         shop_items: shopView,
         last_dice: deepClone(this.last_dice),
         pending: pendView,
-        players: this.players.map((pl) => pl.toPublicDict(viewerId, revealAll)),
+        players: playersView,
         logs: this.logs.slice(-50),
       };
     }

@@ -51,8 +51,84 @@
       <span class="stat-mini" title="手牌价格总和（凑齐13可触发【13点】）">总价 <b>${handCostSum}</b></span>`;
   }
 
-  /* ---------------- render 后增强 ---------------- */
-  const mem = { stats: {}, turnKey: null, diceKey: null };
+  /* ---------------- render 后增强（含音效 + 13点/顺子高亮） ---------------- */
+  const mem = { stats: {}, turnKey: null, diceKey: null, lastLogText: null, gameOverPlayed: false };
+
+  function findArithmeticTripleIndices(costs) {
+    const items = costs.map((v, i) => ({ v: Number(v || 0), i })).sort((a, b) => a.v - b.v);
+    for (let a = 0; a < items.length; a++) {
+      for (let b = a + 1; b < items.length; b++) {
+        const target = items[b].v + (items[b].v - items[a].v);
+        for (let c = b + 1; c < items.length; c++) {
+          if (items[c].v === target) {
+            return new Set([items[a].i, items[b].i, items[c].i]);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function enhanceCombos(me) {
+    const handZone = document.querySelector(".hand-zone");
+    const handEl = document.getElementById("myHandCards");
+    if (!handZone || !handEl || !me) return;
+    const oldBar = handZone.querySelector(".combo-hints");
+    if (oldBar) oldBar.remove();
+    handEl.classList.remove("combo-13-ready");
+
+    const has13 = (me.abilities || []).some((a) => a.id === "ability_13dian");
+    const hasShunzi = (me.abilities || []).some((a) => a.id === "ability_shunzi");
+    if (!has13 && !hasShunzi) return;
+
+    const pills = [];
+    const cards = me.hand || [];
+    const sum = cards.reduce((s, c) => s + (Number(c.cost) || 0), 0);
+
+    if (has13) {
+      if (sum === 13) {
+        handEl.classList.add("combo-13-ready");
+        pills.push(`<span class="combo-pill ready">✨ 【13点】已就绪！总价 13/13，下一张牌生效两次！</span>`);
+      } else {
+        const diffText = sum < 13 ? `差 ${13 - sum} 点` : `超出 ${sum - 13} 点`;
+        pills.push(`<span class="combo-pill">✨ 【13点】当前总价 ${sum}/13（${diffText}）</span>`);
+      }
+    }
+
+    if (hasShunzi) {
+      const triple = findArithmeticTripleIndices(cards.map((c) => c.cost || 0));
+      const domCards = Array.from(handEl.children).filter((el) => el.classList.contains("game-card"));
+      if (triple) {
+        pills.push(`<span class="combo-pill shunzi-ready">🃏 【顺子】已激活！已标亮等差三张牌（赚钱额外 +1 金）</span>`);
+        domCards.forEach((el, idx) => {
+          if (triple.has(idx)) el.classList.add("combo-shunzi-hit");
+        });
+      } else {
+        pills.push(`<span class="combo-pill">🃏 【顺子】尚未凑齐 3 张等差价格手牌</span>`);
+      }
+    }
+
+    if (pills.length) {
+      const bar = document.createElement("div");
+      bar.className = "combo-hints";
+      bar.innerHTML = pills.join("");
+      handZone.insertBefore(bar, handEl);
+    }
+  }
+
+  function playLogSfx(gs) {
+    if (!window.BZSFX || !gs.logs || !gs.logs.length) return;
+    const last = gs.logs[gs.logs.length - 1];
+    const key = `${gs.turn_number}|${last.text}`;
+    if (key === mem.lastLogText) return;
+    const isFirst = mem.lastLogText === null;
+    mem.lastLogText = key;
+    if (isFirst) return;
+    const txt = last.text || "";
+    if (txt.includes("复活了队友")) window.BZSFX.revive();
+    else if (txt.includes("不准") || txt.includes("取消") || txt.includes("鞭尸")) window.BZSFX.counter();
+    else if (txt.includes("打出【")) window.BZSFX.card();
+  }
   const PHASES = [
     ["start", "起始"],
     ["prepare", "准备"],
@@ -106,6 +182,7 @@
   }
 
   function diffStats(gs) {
+    let anyDmg = false, anyHeal = false, anyArmor = false, anyCoin = false;
     gs.players.forEach((p) => {
       const prev = mem.stats[p.id];
       mem.stats[p.id] = { hp: p.hp, armor: p.armor, coins: p.coins };
@@ -119,11 +196,20 @@
       if (dAr) floatNum(pick(".stat-armor"), `${dAr > 0 ? "+" : ""}${dAr}`, "armor");
       if (dCo) floatNum(pick(".stat-coin"), `${dCo > 0 ? "+" : ""}${dCo}`, "coin");
       if (dHp < 0) {
+        anyDmg = true;
         scope.classList.remove("hit-shake");
         void scope.offsetWidth;
         scope.classList.add("hit-shake");
-      }
+      } else if (dHp > 0) anyHeal = true;
+      if (dAr > 0) anyArmor = true;
+      if (dCo > 0) anyCoin = true;
     });
+    if (window.BZSFX) {
+      if (anyDmg) window.BZSFX.hit();
+      else if (anyHeal) window.BZSFX.heal();
+      else if (anyArmor) window.BZSFX.armor();
+      else if (anyCoin) window.BZSFX.coin();
+    }
   }
 
   function enhance(gs, me) {
@@ -167,6 +253,7 @@
         dice.classList.remove("roll");
         void dice.offsetWidth;
         dice.classList.add("roll");
+        if (window.BZSFX) window.BZSFX.dice();
       }
       mem.diceKey = key;
     }
@@ -180,12 +267,22 @@
         /* 结算由舞台显示 */
       } else if (isMyTurn) {
         showBanner("你的回合", `第 ${gs.turn_number} 回合`);
+        if (!first && window.BZSFX) window.BZSFX.turn();
       } else if (!first) {
         const cur = gs.players.find((p) => p.id === gs.current_player_id);
         if (cur) showBanner(`${cur.name} 的回合`, `第 ${gs.turn_number} 回合`);
       }
     }
 
+    if (gs.phase === "game_over" && !mem.gameOverPlayed) {
+      mem.gameOverPlayed = true;
+      if (window.BZSFX) window.BZSFX.win();
+    } else if (gs.phase !== "game_over") {
+      mem.gameOverPlayed = false;
+    }
+
+    enhanceCombos(me);
+    playLogSfx(gs);
     diffStats(gs);
   }
 
@@ -193,6 +290,8 @@
     mem.stats = {};
     mem.turnKey = null;
     mem.diceKey = null;
+    mem.lastLogText = null;
+    mem.gameOverPlayed = false;
     document.body.classList.remove("bz-my-turn");
   }
 

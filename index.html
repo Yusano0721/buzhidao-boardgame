@@ -21,6 +21,7 @@
       </div>
 
       <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="btnToggleSfx" title="开启或关闭桌面音效">🔊 音效：开</button>
         <button class="btn btn-ghost btn-sm" id="btnToggleCardStyle" title="在高清羊皮纸卡面和原版 PNG 卡面间切换">
           🎨 卡面：高清羊皮纸
         </button>
@@ -51,6 +52,10 @@
             <button class="seg active" data-val="ffa">⚔️ 大乱斗（2~4人 · 幽灵与鞭尸）</button>
             <button class="seg" data-val="2v2">🛡️ 2v2 组队（4人 · 跳回合复活）</button>
           </div>
+          <label id="rowRevealTeammate" style="display:none;margin-top:8px;font-weight:600;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="chkRevealTeammate" checked />
+            👁️ 2v2 公开队友手牌（方便配合改骰与集火）
+          </label>
         </div>
 
         <div class="mode-tabs">
@@ -205,7 +210,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="static/mqtt.min.js?v=2"></script>
-  <script src="static/ui_helpers.js?v=3"></script>
+  <script src="static/sfx.js?v=1"></script>
+  <script src="static/ui_helpers.js?v=5"></script>
   <script src="static/cards_data.js?v=2"></script>
   <script src="static/local_engine.js?v=2"></script>
   <script src="static/pages_app.js?v=3"></script>

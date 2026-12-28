@@ -48,6 +48,7 @@
     {
       id: "back_shop",
       category: "back",
+      saveFolder: "items",
       name: "商店",
       backSub: "SHOP DECK · 不知道",
       file: "牌背.png",
@@ -60,9 +61,10 @@
     {
       id: "back_ability",
       category: "back",
+      saveFolder: "abilities",
       name: "能力",
       backSub: "ABILITY DECK · 不知道",
-      file: "能力牌背.png",
+      file: "牌背.png",
       emblem: "star",
       roleTheme: "ability",
       orientation: "vertical",
@@ -72,6 +74,7 @@
     {
       id: "back_basic",
       category: "back",
+      saveFolder: "backs",
       name: "基础",
       backSub: "BASIC DECK · 不知道",
       file: "基础牌背.png",
@@ -84,9 +87,10 @@
     {
       id: "back_event",
       category: "back",
+      saveFolder: "events",
       name: "事件",
       backSub: "EVENT DECK · 不知道",
-      file: "事件牌背.png",
+      file: "ChatGPT Image 2026年8月10日 16_09_39.png",
       emblem: "hourglass",
       roleTheme: "event",
       orientation: "horizontal",
@@ -1668,7 +1672,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        category: card.category,
+        category: card.saveFolder || card.category,
         filename: card.file || `${card.name}.png`,
         data_url: dataUrl,
       }),
@@ -2230,6 +2234,18 @@
     }
   }
 
+  async function runAutoRenderAll() {
+    if (!state.onlineMode) return;
+    let okCount = 0;
+    for (let i = 0; i < state.cards.length; i++) {
+      const c = state.cards[i];
+      const ok = await saveSinglePngToServer(c);
+      if (ok) okCount++;
+    }
+    document.title = `BATCH_DONE:${okCount}/${state.cards.length}`;
+    document.body.setAttribute("data-batch-done", `${okCount}/${state.cards.length}`);
+  }
+
   // ============ 初始化入口 ============
   async function init() {
     bindEvents();
@@ -2241,6 +2257,10 @@
           state.onlineMode = true;
           $("serverStatusBadge").textContent = "🟢 已连接本地服务 · 支持一键写回项目与批量生图";
           hydrateFromCatalog(cat);
+          const params = new URLSearchParams(location.search);
+          if (params.get("autorun") === "render_all") {
+            await runAutoRenderAll();
+          }
           return;
         }
       }

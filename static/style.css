@@ -564,6 +564,72 @@ h1, h2, h3, h4, .brand-title, .stage-title, .event-banner-title, .card-title-bar
 }
 .shop-card-wrap { display: flex; flex-direction: column; align-items: center; }
 
+/* 2v2 队友手牌可见条 & 等待厅换队按钮 */
+.mate-hand-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  margin-top: 7px; padding-top: 6px;
+  border-top: 1px dashed rgba(45, 111, 168, 0.35);
+}
+.mate-hand-label { font-size: 11px; font-weight: 800; color: #315c82; }
+.mate-card-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 7px; border-radius: 6px;
+  font-size: 11px; font-weight: 700;
+  background: rgba(255, 252, 244, 0.88);
+  border: 1px solid rgba(138, 100, 36, 0.45);
+  color: #3a2b1c; cursor: pointer;
+}
+.mate-card-chip:hover { border-color: var(--gold); background: #fff; transform: translateY(-1px); }
+.btn-switch-team {
+  margin-left: auto;
+  padding: 3px 9px; border-radius: 6px; border: 1px solid #b89045;
+  background: rgba(255, 250, 236, 0.85); color: #5b3e12;
+  font-size: 11.5px; font-weight: 800; cursor: pointer;
+}
+.btn-switch-team:hover { background: var(--gold-pale); }
+
+/* 【13点】与【顺子】手牌实时高亮提示 */
+.combo-hints {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;
+}
+.combo-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 800;
+  background: rgba(114, 63, 158, 0.12); color: #562b7c;
+  border: 1px solid rgba(114, 63, 158, 0.35);
+}
+.combo-pill.ready {
+  background: linear-gradient(90deg, #6d329e, #a86b1d);
+  color: #fff8e2; border-color: #f0cc78;
+  box-shadow: 0 0 14px rgba(173, 109, 214, 0.55);
+  animation: comboPulse 1.4s ease-in-out infinite;
+}
+.combo-pill.shunzi-ready {
+  background: linear-gradient(90deg, #1f7443, #9e7319);
+  color: #fff; border-color: #e6c670;
+}
+@keyframes comboPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18); }
+}
+.hand-cards.combo-13-ready {
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px rgba(162, 95, 218, 0.7), 0 0 20px rgba(214, 169, 84, 0.45);
+}
+.game-card.combo-shunzi-hit {
+  box-shadow: inset 0 0 0 3px #f8f5ea, inset 0 0 0 5px #2e995b, 0 0 14px rgba(46, 153, 91, 0.55) !important;
+}
+.game-card.combo-shunzi-hit::after {
+  content: "顺";
+  position: absolute; left: -6px; top: -6px;
+  width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 900; color: #fff;
+  background: linear-gradient(180deg, #3db36e, #1f6f40);
+  border: 1.5px solid #f7e4a8; z-index: 6;
+}
+
 .badge-turn { color: #2a1a06; background: linear-gradient(180deg, var(--gold-pale), var(--gold)); box-shadow: 0 0 0 1px var(--gold-dark); }
 .badge-ai { color: #e9f3ee; background: #3e5248; }
 .badge-dead { color: #fff; background: #5a4a45; }

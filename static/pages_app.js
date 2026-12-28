@@ -6,6 +6,7 @@
     playerId: null,
     mode: "solo",       // solo | hotseat | online
     gameMode: "ffa",    // ffa | 2v2
+    revealTeammateHand: true,
     isHost: true,
     seats: [],
     engine: null,
@@ -61,6 +62,11 @@
   function selectedGameMode() {
     const active = document.querySelector("#gameRuleMode .seg.active");
     return active ? active.dataset.val : "ffa";
+  }
+
+  function wantRevealTeammate() {
+    const el = $("chkRevealTeammate");
+    return el ? !!el.checked : true;
   }
 
   const BASIC_IDS = new Set(["item_xiaodao", "item_bengdai", "item_hujia"]);
@@ -252,6 +258,7 @@
         state.roomId = code;
         state.mode = "online";
         state.gameMode = selectedGameMode();
+        state.revealTeammateHand = wantRevealTeammate();
         state.isHost = true;
         state.playerId = "p1";
         state.seats = [{ id: "p1", name: hostName || "房主", is_ai: false, team: state.gameMode === "2v2" ? "red" : null }];
@@ -289,6 +296,14 @@
           state.guestClients[newPid] = msg.client_uid;
           client.publish(replyTopic, JSON.stringify({ kind: "joined", player_id: newPid, room_id: code }));
           broadcastFromHost();
+        } else if (msg.kind === "switch_team") {
+          if (!state.engine && state.gameMode === "2v2") {
+            const seat = state.seats.find((s) => s.id === msg.player_id);
+            if (seat) {
+              seat.team = seat.team === "red" ? "blue" : "red";
+              broadcastFromHost();
+            }
+          }
         } else if (msg.kind === "action") {
           const res = executeHostAction(msg.player_id, msg.type, msg.extra || {});
           if (!res.ok && res.error && replyTopic) {
@@ -362,9 +377,23 @@
         btn.addEventListener("click", () => {
           grp.querySelectorAll(".seg").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
+          if (grp.id === "gameRuleMode" && $("rowRevealTeammate")) {
+            $("rowRevealTeammate").style.display = btn.dataset.val === "2v2" ? "block" : "none";
+          }
         });
       });
     });
+
+    if ($("btnToggleSfx") && window.BZSFX) {
+      const syncSfxBtn = () => {
+        $("btnToggleSfx").textContent = window.BZSFX.isMuted() ? "🔇 音效：关" : "🔊 音效：开";
+      };
+      syncSfxBtn();
+      $("btnToggleSfx").addEventListener("click", () => {
+        window.BZSFX.toggle();
+        syncSfxBtn();
+      });
+    }
 
     // 若网址带 ?room=XXXX，自动切到联机标签并填入房间号
     const urlParams = new URLSearchParams(window.location.search);
@@ -385,13 +414,14 @@
       state.roomId = "SOLO";
       state.mode = "solo";
       state.gameMode = gmode;
+      state.revealTeammateHand = wantRevealTeammate();
       state.isHost = true;
       state.playerId = "p1";
       state.seats = [{ id: "p1", name, is_ai: false, team: gmode === "2v2" ? "red" : null }];
       for (let i = 0; i < aiCount; i++) {
         state.seats.push({ id: "p" + (i + 2), name: AI_NAMES[i % AI_NAMES.length], is_ai: true, team: gmode === "2v2" ? ((i + 1) % 2 === 0 ? "red" : "blue") : null });
       }
-      state.engine = new window.BuzhidaoEngine(state.seats, gmode);
+      state.engine = new window.BuzhidaoEngine(state.seats, gmode, state.revealTeammateHand);
       enterGameChrome();
       broadcastFromHost();
       scheduleAI();
@@ -408,6 +438,7 @@
       state.roomId = "HOTSEAT";
       state.mode = "hotseat";
       state.gameMode = gmode;
+      state.revealTeammateHand = wantRevealTeammate();
       state.isHost = true;
       state.playerId = "p1";
       state.lastHumanViewer = null;
@@ -417,7 +448,7 @@
         const idx = state.seats.length;
         state.seats.push({ id: "p" + (idx + 1), name: AI_NAMES[i % AI_NAMES.length], is_ai: true, team: gmode === "2v2" ? (idx % 2 === 0 ? "red" : "blue") : null });
       }
-      state.engine = new window.BuzhidaoEngine(state.seats, gmode);
+      state.engine = new window.BuzhidaoEngine(state.seats, gmode, state.revealTeammateHand);
       enterGameChrome();
       broadcastFromHost();
       scheduleAI();
@@ -444,9 +475,14 @@
 
     $("btnWaitStart").addEventListener("click", () => {
       if (!state.isHost) return;
-      if (state.gameMode === "2v2" && state.seats.length !== 4) { showToast("2v2 模式需要满 4 人（可添加 AI 补位）"); return; }
+      if (state.gameMode === "2v2") {
+        if (state.seats.length !== 4) { showToast("2v2 模式需要满 4 人（可添加 AI 补位）"); return; }
+        const rc = state.seats.filter((s) => s.team === "red").length;
+        const bc = state.seats.filter((s) => s.team === "blue").length;
+        if (rc !== 2 || bc !== 2) { showToast(`请先调整队伍为红 2 蓝 2（当前红 ${rc} / 蓝 ${bc}）`); return; }
+      }
       if (state.seats.length < 2) return;
-      state.engine = new window.BuzhidaoEngine(state.seats, state.gameMode);
+      state.engine = new window.BuzhidaoEngine(state.seats, state.gameMode, state.revealTeammateHand);
       broadcastFromHost();
       scheduleAI();
     });
@@ -529,22 +565,38 @@
       const list = $("waitSeatList");
       list.innerHTML = "";
       const is2v2 = snap.game_mode === "2v2";
+      const redCnt = snap.seats.filter((s) => s.team === "red").length;
+      const blueCnt = snap.seats.filter((s) => s.team === "blue").length;
       snap.seats.forEach((s, idx) => {
         const div = document.createElement("div");
         div.className = "seat-chip";
         const teamBadge = is2v2
           ? `<span class="badge ${s.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${s.team === "blue" ? "蓝队" : "红队"}</span>`
           : "";
+        const canSwitch = is2v2 && (state.isHost || s.id === state.playerId);
+        const switchBtn = canSwitch ? `<button class="btn-switch-team" data-switch-pid="${escapeAttr(s.id)}">🔄 换队</button>` : "";
         div.innerHTML = `
           ${teamBadge}
           <span class="badge ${s.is_ai ? "badge-ai" : "badge-turn"}">${s.is_ai ? "AI 机器人" : `席位 ${idx + 1}`}</span>
           <strong>${escapeHtml(s.name)}</strong>
           ${s.id === state.playerId ? '<small style="color:#8c6725;">（你）</small>' : ""}
+          ${switchBtn}
         `;
         list.appendChild(div);
       });
+      list.querySelectorAll("[data-switch-pid]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetPid = btn.dataset.switchPid;
+          if (state.isHost) {
+            const seat = state.seats.find((s) => s.id === targetPid);
+            if (seat) { seat.team = seat.team === "red" ? "blue" : "red"; broadcastFromHost(); }
+          } else if (state.mqttClient && state.mqttClient.connected && state.roomId) {
+            state.mqttClient.publish(`buzhidao/v1/${state.roomId}/host`, JSON.stringify({ kind: "switch_team", player_id: targetPid }));
+          }
+        });
+      });
       $("btnWaitAddAi").disabled = snap.seats.length >= 4;
-      $("btnWaitStart").disabled = is2v2 ? snap.seats.length !== 4 : snap.seats.length < 2;
+      $("btnWaitStart").disabled = is2v2 ? (snap.seats.length !== 4 || redCnt !== 2 || blueCnt !== 2) : snap.seats.length < 2;
       return;
     }
 
@@ -612,6 +664,13 @@
       } else if (!p.alive && gs.game_mode === "2v2") {
         deadRow = `<div class="whip-row"><span>✨ 能力牌已冻结，队友可跳回合复活（每队限1次）</span></div>`;
       }
+      let mateHandRow = "";
+      if (gs.game_mode === "2v2" && me && p.team === me.team && p.hand && p.hand.length > 0) {
+        const chips = p.hand
+          .map((c) => `<span class="mate-card-chip" data-zoom-img="${escapeAttr(c.image)}" data-zoom-title="${escapeAttr(c.name)}" data-zoom-desc="${escapeAttr(c.effect)}">${cardIcon(c)} ${escapeHtml(c.name)}(${c.cost})</span>`)
+          .join("");
+        mateHandRow = `<div class="mate-hand-row"><span class="mate-hand-label">👁️ 队友手牌：</span>${chips}</div>`;
+      }
       card.innerHTML = `
         <div class="opp-head">
           <div class="opp-name">
@@ -625,6 +684,7 @@
         </div>
         ${BZUI.oppStats(p)}
         <div class="mini-abilities">${abHtml || '<span style="font-size:11px;color:#8a7a66;">无生效能力</span>'}${renderFlags(p.flags)}</div>
+        ${mateHandRow}
         ${deadRow}
       `;
       row.appendChild(card);
@@ -681,7 +741,7 @@
       `;
       if ($("btnRestartGame")) {
         $("btnRestartGame").addEventListener("click", () => {
-          state.engine = new window.BuzhidaoEngine(state.seats, state.gameMode);
+          state.engine = new window.BuzhidaoEngine(state.seats, state.gameMode, state.revealTeammateHand);
           broadcastFromHost();
           scheduleAI();
         });

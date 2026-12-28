@@ -69,6 +69,11 @@
     return active ? active.dataset.val : "ffa";
   }
 
+  function wantRevealTeammate() {
+    const el = $("chkRevealTeammate");
+    return el ? !!el.checked : true;
+  }
+
   const BASIC_IDS = new Set(["item_xiaodao", "item_bengdai", "item_hujia"]);
   const DAMAGE_IDS = new Set([
     "item_xiaodao", "item_zhadan", "item_dianju", "item_yishibishou",
@@ -104,15 +109,29 @@
         btn.addEventListener("click", () => {
           grp.querySelectorAll(".seg").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
+          if (grp.id === "gameRuleMode" && $("rowRevealTeammate")) {
+            $("rowRevealTeammate").style.display = btn.dataset.val === "2v2" ? "block" : "none";
+          }
         });
       });
     });
+
+    if ($("btnToggleSfx") && window.BZSFX) {
+      const syncSfxBtn = () => {
+        $("btnToggleSfx").textContent = window.BZSFX.isMuted() ? "🔇 音效：关" : "🔊 音效：开";
+      };
+      syncSfxBtn();
+      $("btnToggleSfx").addEventListener("click", () => {
+        window.BZSFX.toggle();
+        syncSfxBtn();
+      });
+    }
 
     $("btnStartSolo").addEventListener("click", async () => {
       const name = $("soloName").value.trim() || "冒险者";
       const aiCount = parseInt(document.querySelector("#soloAiCount .seg.active").dataset.val, 10);
       const gameMode = selectedGameMode();
-      const res = await api("/api/rooms", "POST", { mode: "solo", name, ai_count: aiCount, game_mode: gameMode });
+      const res = await api("/api/rooms", "POST", { mode: "solo", name, ai_count: aiCount, game_mode: gameMode, reveal_teammate_hand: wantRevealTeammate() });
       if (res.ok) enterRoom(res.room_id, res.player_id, "solo");
     });
 
@@ -131,6 +150,7 @@
         hotseat_names: names.slice(0, 4),
         ai_count: aiCount,
         game_mode: gameMode,
+        reveal_teammate_hand: wantRevealTeammate(),
       });
       if (res.ok) enterRoom(res.room_id, res.player_id, "hotseat");
     });
@@ -138,7 +158,7 @@
     $("btnCreateOnline").addEventListener("click", async () => {
       const name = $("onlineHostName").value.trim() || "房主";
       const gameMode = selectedGameMode();
-      const res = await api("/api/rooms", "POST", { mode: "online", name, game_mode: gameMode });
+      const res = await api("/api/rooms", "POST", { mode: "online", name, game_mode: gameMode, reveal_teammate_hand: wantRevealTeammate() });
       if (res.ok) enterRoom(res.room_id, res.player_id, "online");
     });
 
@@ -334,22 +354,31 @@
     const list = $("waitSeatList");
     list.innerHTML = "";
     const is2v2 = snap.game_mode === "2v2";
+    const redCnt = snap.seats.filter((s) => s.team === "red").length;
+    const blueCnt = snap.seats.filter((s) => s.team === "blue").length;
     snap.seats.forEach((s, idx) => {
       const div = document.createElement("div");
       div.className = "seat-chip";
       const teamBadge = is2v2
         ? `<span class="badge ${s.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${s.team === "blue" ? "蓝队" : "红队"}</span>`
         : "";
+      const switchBtn = is2v2
+        ? `<button class="btn-switch-team" data-switch-pid="${escapeAttr(s.id)}">🔄 换队</button>`
+        : "";
       div.innerHTML = `
         ${teamBadge}
         <span class="badge ${s.is_ai ? "badge-ai" : "badge-turn"}">${s.is_ai ? "AI 机器人" : `席位 ${idx + 1}`}</span>
         <strong>${escapeHtml(s.name)}</strong>
         ${s.id === state.playerId ? '<small style="color:#8c6725;">（你）</small>' : ""}
+        ${switchBtn}
       `;
       list.appendChild(div);
     });
+    list.querySelectorAll("[data-switch-pid]").forEach((btn) => {
+      btn.addEventListener("click", () => api(`/api/rooms/${state.roomId}/switch_team`, "POST", { player_id: btn.dataset.switchPid }));
+    });
     $("btnWaitAddAi").disabled = snap.seats.length >= 4;
-    $("btnWaitStart").disabled = is2v2 ? snap.seats.length !== 4 : snap.seats.length < 2;
+    $("btnWaitStart").disabled = is2v2 ? (snap.seats.length !== 4 || redCnt !== 2 || blueCnt !== 2) : snap.seats.length < 2;
   }
 
   function renderOpponents(gs, myId) {
@@ -399,6 +428,14 @@
           deadRow = `<div class="whip-row"><span>✨ 能力牌已冻结，队友可跳回合复活（每队限1次）</span></div>`;
         }
 
+        let mateHandRow = "";
+        if (gs.game_mode === "2v2" && me && p.team === me.team && p.hand && p.hand.length > 0) {
+          const chips = p.hand
+            .map((c) => `<span class="mate-card-chip" data-zoom-img="${escapeAttr(c.image)}" data-zoom-title="${escapeAttr(c.name)}" data-zoom-desc="${escapeAttr(c.effect)}">${cardIcon(c)} ${escapeHtml(c.name)}(${c.cost})</span>`)
+            .join("");
+          mateHandRow = `<div class="mate-hand-row"><span class="mate-hand-label">👁️ 队友手牌：</span>${chips}</div>`;
+        }
+
         card.innerHTML = `
           <div class="opp-head">
             <div class="opp-name">
@@ -412,6 +449,7 @@
           </div>
           <div class="bz-stat-wrap">${BZUI.oppStats(p)}</div>
           <div class="mini-abilities">${abHtml || '<span style="font-size:11px;color:#8a7a66;">无生效能力</span>'}${flagsHtml}</div>
+          ${mateHandRow}
           ${deadRow}
         `;
         row.appendChild(card);
