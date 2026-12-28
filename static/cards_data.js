@@ -14,7 +14,7 @@ window.CARDS_CATALOG = {
       "file": "冰精.png",
       "name": "冰精",
       "flavor": "一只冰精嚷着要与你一战来证明自己最强的实力，不顾身旁绿毛朋友的阻拦，向你发起了攻击",
-      "effect": "(1) 教训一下：弃置一张能造成伤害的道具牌，获得4金币\n(2) 不跟傻子计较，转头离去",
+      "effect": "(1) 教训一下：弃置一张能造成伤害的牌（基础/道具），获得4金币\n(2) 不跟傻子计较，转头离去",
       "category": "event",
       "image": "static/cards/events/冰精.png"
     },
@@ -32,7 +32,7 @@ window.CARDS_CATALOG = {
       "file": "分店.png",
       "name": "分店",
       "flavor": "你走过一条街道，发现商店老板在这开了一家分店",
-      "effect": "打开一次商店",
+      "effect": "打开一次随机商店或基础商店（二选一）",
       "category": "event",
       "image": "static/cards/events/分店.png"
     },
@@ -59,7 +59,7 @@ window.CARDS_CATALOG = {
       "file": "外星人.png",
       "name": "外星人",
       "flavor": "迷迷糊糊，你睁开眼睛，是陌生的天花板，还有——几个外星人？这时你才发觉，你似乎躺在一个手术台上，它们估计是想改造你的身体",
-      "effect": "(1) 接受：弃置所有已生效能力牌，能力牌生效上限-1，此后你可以将手牌中能力牌视为任意一张手牌中的道具牌打出\n(2) 逃跑",
+      "effect": "(1) 接受：弃置所有已生效能力牌，能力牌生效上限-1，此后你可以将手牌中能力牌视为任意一张手牌中的基础/道具牌打出\n(2) 逃跑",
       "category": "event",
       "image": "static/cards/events/外星人.png"
     },
@@ -104,7 +104,7 @@ window.CARDS_CATALOG = {
       "file": "巧克力.png",
       "name": "巧克力",
       "flavor": "你无意间踢到一片金灿灿的东西，欣喜捡起，却发现只是一块金币巧克力",
-      "effect": "(1) 吃了：甜甜的，但也没别的感觉了\n(2) 扔了喂狗",
+      "effect": "(1) 吃了：甜甜的，获得1枚巧克力标记（下次掷骰后可令点数+1或-1）\n(2) 扔了喂狗：无事发生",
       "category": "event",
       "image": "static/cards/events/巧克力.png"
     },
@@ -185,7 +185,7 @@ window.CARDS_CATALOG = {
       "file": "葵花宝典.png",
       "name": "葵花宝典",
       "flavor": "你从一个好像从泰国回来一般的男人那里得到了一本武功秘籍，名曰《葵花宝典》，翻开一看，只见扉页上大书八个大字“欲练此功，挥刀自宫。”",
-      "effect": "(1) 练！：弃置一张能造成伤害的道具牌，失去1生命，此后每回合一次，你可以花费2金币使出牌上限+1\n(2) 传宗接代，抛弃此书",
+      "effect": "(1) 练！：弃置一张能造成伤害的牌（基础/道具），失去1生命，此后每回合一次，你可以花费2金币使出牌上限+1\n(2) 传宗接代，抛弃此书",
       "category": "event",
       "image": "static/cards/events/葵花宝典.png"
     },
@@ -203,7 +203,7 @@ window.CARDS_CATALOG = {
       "file": "街头小贩.png",
       "name": "街头小贩",
       "flavor": "一个穿着黑色大衣的人一脸贼笑的向你走来，正当你以为是什么变态或者神秘碟片贩子的时候，他猛然打开大衣，却只是些正常商品",
-      "effect": "(1) 买一些：花费3金币，从商店牌堆顶摸一张牌加入手牌\n(2) 抢劫：弃置一张能造成伤害的道具牌，从商店牌堆顶摸两张牌加入手牌\n(3) 告诉警察叔叔：获得2金币",
+      "effect": "(1) 买一些：花费3金币，从商店牌堆顶摸一张牌加入手牌\n(2) 抢劫：弃置一张能造成伤害的牌（基础/道具），从商店牌堆顶摸两张牌加入手牌\n(3) 告诉警察叔叔：获得2金币",
       "category": "event",
       "image": "static/cards/events/街头小贩.png"
     },
@@ -230,7 +230,7 @@ window.CARDS_CATALOG = {
       "file": "赌马.png",
       "name": "赌马",
       "flavor": "循着鼎沸的人声，你来到了一处赛马场，听你身旁人说，这场比赛只有一白一黑两匹马能赢，胜率千载难逢，而你面前就是下注地点",
-      "effect": "(1) 押白马：押注任意数量金币，掷骰：1-4，取回所押金币，额外获得一半（向上取整）于所押的金币；5-6，失去所押金币\n(2) 押黑马：押注任意数量金币，掷骰：1-2，取回所押金币，额外获得等量于所押的金币；5-6，失去所押金币\n(3) 遵纪守法，拒绝赌博",
+      "effect": "(1) 押白马（至少押2金币）：押注任意数量金币，掷骰：1-4，取回所押金币并额外获得一半（向下取整，至少+1金币）；5-6，失去所押金币\n(2) 押黑马：押注任意数量金币，掷骰：1-2，取回所押金币并额外获得等量金币；3-4，退还所押金币；5-6，失去所押金币\n(3) 遵纪守法，拒绝赌博",
       "category": "event",
       "image": "static/cards/events/赌马.png"
     },
@@ -278,7 +278,7 @@ window.CARDS_CATALOG = {
       "name": "13点",
       "type": "ability",
       "cost": 5,
-      "count": 1,
+      "count": 2,
       "effect": "当你的手牌总价值等于13时，你打出的牌生效两次",
       "category": "ability",
       "image": "static/cards/abilities/13点.png"
@@ -289,7 +289,7 @@ window.CARDS_CATALOG = {
       "name": "优势",
       "type": "ability",
       "cost": 6,
-      "count": 1,
+      "count": 2,
       "effect": "每次掷骰时，你可以掷出2次并取其一",
       "category": "ability",
       "image": "static/cards/abilities/优势.png"
@@ -300,8 +300,8 @@ window.CARDS_CATALOG = {
       "name": "会员卡",
       "type": "ability",
       "cost": 4,
-      "count": 1,
-      "effect": "每次购买的第二张牌价格-2",
+      "count": 2,
+      "effect": "每次在随机商店购买的第二张牌价格-2",
       "category": "ability",
       "image": "static/cards/abilities/会员卡.png"
     },
@@ -311,8 +311,8 @@ window.CARDS_CATALOG = {
       "name": "刷新",
       "type": "ability",
       "cost": 4,
-      "count": 1,
-      "effect": "每回合一次，打开商店后，你可以花费2金币重抽一次商店牌",
+      "count": 2,
+      "effect": "每回合一次，打开随机商店后，你可以花费2金币重抽一次商店牌",
       "category": "ability",
       "image": "static/cards/abilities/刷新.png"
     },
@@ -322,7 +322,7 @@ window.CARDS_CATALOG = {
       "name": "加速术",
       "type": "ability",
       "cost": 5,
-      "count": 1,
+      "count": 2,
       "effect": "每回合一次，你可以花费3金币使你本回合出牌上限+1",
       "category": "ability",
       "image": "static/cards/abilities/加速术.png"
@@ -333,7 +333,7 @@ window.CARDS_CATALOG = {
       "name": "动作如潮",
       "type": "ability",
       "cost": 5,
-      "count": 1,
+      "count": 2,
       "effect": "每个你的回合开始时，你可以掷一次骰，若点数为6，则你本回合可进行两次行动阶段",
       "category": "ability",
       "image": "static/cards/abilities/动作如潮.png"
@@ -344,7 +344,7 @@ window.CARDS_CATALOG = {
       "name": "回忆",
       "type": "ability",
       "cost": 5,
-      "count": 1,
+      "count": 2,
       "effect": "每次你打出手牌时，可以花费其价格+2的金币，并将其返回手牌",
       "category": "ability",
       "image": "static/cards/abilities/回忆.png"
@@ -355,8 +355,8 @@ window.CARDS_CATALOG = {
       "name": "巨武器大师",
       "type": "ability",
       "cost": 5,
-      "count": 1,
-      "effect": "当你打出能造成伤害的道具牌时，你可以选择是否掷一次骰，若掷骰则执行以下效果：1-3：此牌造成伤害翻倍，4-6：此牌无效",
+      "count": 2,
+      "effect": "当你打出能造成伤害的牌时，你可以选择是否掷一次骰，若掷骰则执行以下效果：4-6：此牌造成伤害翻倍，1-3：此牌无效",
       "category": "ability",
       "image": "static/cards/abilities/巨武器大师.png"
     },
@@ -365,9 +365,9 @@ window.CARDS_CATALOG = {
       "file": "平衡.png",
       "name": "平衡",
       "type": "ability",
-      "cost": 8,
-      "count": 1,
-      "effect": "你每次掷骰时，你可以放弃掷骰并视为掷出3",
+      "cost": 6,
+      "count": 2,
+      "effect": "每次掷骰时，你可以花费3金币将本次点数视为3",
       "category": "ability",
       "image": "static/cards/abilities/平衡.png"
     },
@@ -377,7 +377,7 @@ window.CARDS_CATALOG = {
       "name": "破甲",
       "type": "ability",
       "cost": 4,
-      "count": 1,
+      "count": 2,
       "effect": "造成的伤害被护甲阻挡时，你可以弃置一张手牌并使本次伤害无视护甲",
       "category": "ability",
       "image": "static/cards/abilities/破甲.png"
@@ -388,8 +388,8 @@ window.CARDS_CATALOG = {
       "name": "碰！",
       "type": "ability",
       "cost": 5,
-      "count": 1,
-      "effect": "其他玩家打出道具牌时，若你手牌中有与之相同的牌时，你获得之",
+      "count": 2,
+      "effect": "其他玩家（2v2模式限敌方）打出基础牌或道具牌时，若你手牌中有与之相同的牌，你获得之",
       "category": "ability",
       "image": "static/cards/abilities/碰！.png"
     },
@@ -399,8 +399,8 @@ window.CARDS_CATALOG = {
       "name": "翻滚",
       "type": "ability",
       "cost": 4,
-      "count": 1,
-      "effect": "每当你受到伤害时，你可以掷一次投骰，若点数为1，则防止此伤害",
+      "count": 2,
+      "effect": "每当你受到伤害时，你可以掷一次骰，若点数为1，则防止此伤害",
       "category": "ability",
       "image": "static/cards/abilities/翻滚.png"
     },
@@ -410,7 +410,7 @@ window.CARDS_CATALOG = {
       "name": "自立",
       "type": "ability",
       "cost": 4,
-      "count": 1,
+      "count": 2,
       "effect": "你失去你的固定收入，每次赚钱时额外获得2金币",
       "category": "ability",
       "image": "static/cards/abilities/自立.png"
@@ -421,8 +421,8 @@ window.CARDS_CATALOG = {
       "name": "返利",
       "type": "ability",
       "cost": 4,
-      "count": 1,
-      "effect": "你每次打出道具牌时，获得1金币",
+      "count": 2,
+      "effect": "你每次打出基础牌或道具牌时，获得1金币",
       "category": "ability",
       "image": "static/cards/abilities/节省.png"
     },
@@ -432,8 +432,8 @@ window.CARDS_CATALOG = {
       "name": "蜷身",
       "type": "ability",
       "cost": 3,
-      "count": 1,
-      "effect": "每次受到伤害时，若你没有护甲，则你获得2护甲，在下个你的回合开始时，你失去2护甲",
+      "count": 2,
+      "effect": "每轮限1次（且当前无护甲时）：当你失去至少1点生命后，获得2护甲，下个你的回合开始时失去2护甲",
       "category": "ability",
       "image": "static/cards/abilities/蜷身.png"
     },
@@ -443,8 +443,8 @@ window.CARDS_CATALOG = {
       "name": "购物车",
       "type": "ability",
       "cost": 3,
-      "count": 1,
-      "effect": "你每次打开商店改为摸出4张牌",
+      "count": 2,
+      "effect": "你每次打开随机商店改为展示4张道具牌和1张能力牌",
       "category": "ability",
       "image": "static/cards/abilities/购物车.png"
     },
@@ -454,7 +454,7 @@ window.CARDS_CATALOG = {
       "name": "重铸",
       "type": "ability",
       "cost": 6,
-      "count": 1,
+      "count": 2,
       "effect": "每回合一次，你可以弃置一张手牌并从商店牌堆中摸出一张作为手牌",
       "category": "ability",
       "image": "static/cards/abilities/重铸.png"
@@ -465,7 +465,7 @@ window.CARDS_CATALOG = {
       "name": "随从",
       "type": "ability",
       "cost": 4,
-      "count": 1,
+      "count": 2,
       "effect": "其他玩家对你打出“取消”时，必须优先选择此牌",
       "category": "ability",
       "image": "static/cards/abilities/随从.png"
@@ -476,7 +476,7 @@ window.CARDS_CATALOG = {
       "name": "顺子",
       "type": "ability",
       "cost": 5,
-      "count": 1,
+      "count": 2,
       "effect": "当你至少拥有3张手牌，且其中至少三张牌的价格为等差时，你每次获得金币时额外获得1金币",
       "category": "ability",
       "image": "static/cards/abilities/顺子.png"
@@ -487,7 +487,7 @@ window.CARDS_CATALOG = {
       "name": "龟甲",
       "type": "ability",
       "cost": 5,
-      "count": 1,
+      "count": 2,
       "effect": "若你本回合没有出牌，则你获得1护甲",
       "category": "ability",
       "image": "static/cards/abilities/龟甲.png"
@@ -500,9 +500,10 @@ window.CARDS_CATALOG = {
       "count": 10,
       "name": "小刀",
       "type": "item",
+      "tier": "basic",
       "cost": 2,
       "effect": "造成1伤害",
-      "category": "item",
+      "category": "basic",
       "image": "static/cards/items/10  小刀.png"
     },
     {
@@ -511,9 +512,10 @@ window.CARDS_CATALOG = {
       "count": 12,
       "name": "绷带",
       "type": "item",
+      "tier": "basic",
       "cost": 3,
-      "effect": "恢复1生命，不计入出牌次数",
-      "category": "item",
+      "effect": "恢复1生命，每回合打出的第一张绷带不计入出牌次数",
+      "category": "basic",
       "image": "static/cards/items/12  绷带.png"
     },
     {
@@ -522,9 +524,10 @@ window.CARDS_CATALOG = {
       "count": 16,
       "name": "护甲",
       "type": "item",
+      "tier": "basic",
       "cost": 3,
       "effect": "获得1护甲",
-      "category": "item",
+      "category": "basic",
       "image": "static/cards/items/16  护甲.png"
     },
     {
@@ -610,8 +613,8 @@ window.CARDS_CATALOG = {
       "count": 2,
       "name": "电锯",
       "type": "item",
-      "cost": 10,
-      "effect": "当你的手牌为满时可以打出，弃置所有手牌并造成4伤害",
+      "cost": 7,
+      "effect": "弃置至少3张道具牌（不含基础牌），造成3伤害；每多弃1张道具牌，伤害额外+1",
       "category": "item",
       "image": "static/cards/items/2  电锯.png"
     },
@@ -831,7 +834,7 @@ window.CARDS_CATALOG = {
       "name": "幻世[The World！]",
       "type": "item",
       "cost": 4,
-      "effect": "本回合你的所有“小刀”不计入出牌次数或选择2张手牌使其不计入出牌次数",
+      "effect": "本回合你最多3张“小刀”不计入出牌次数，或选择2张手牌使其不计入出牌次数",
       "category": "item",
       "image": "static/cards/items/4  幻世[The World！].png"
     },
@@ -919,7 +922,7 @@ window.CARDS_CATALOG = {
       "name": "不准",
       "type": "item",
       "cost": 4,
-      "effect": "当一张牌被打出时可打出此牌，取消其效果并将其返回对方手牌（计入对方出牌次数），同时使其本回合不可再被打出",
+      "effect": "当其他玩家打出一张牌时可打出：取消其效果并将其返回手牌（不计入对方出牌次数），该牌本回合无法再次打出",
       "category": "item",
       "image": "static/cards/items/6  不准.png"
     },

@@ -7,11 +7,25 @@ from typing import Dict, List, Any
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 
-# 能造成伤害的道具牌 ID 集合（用于巨武器大师、冰精、葵花宝典、街头小贩等判定）
+# V2 基础牌 ID（移出随机商店，单列为基础商店常驻牌）
+BASIC_ITEM_IDS = {
+    "item_xiaodao",
+    "item_bengdai",
+    "item_hujia",
+}
+
+# 基础商店基础起价与本回合同名递增加价配置
+BASIC_SHOP_CONFIG = [
+    {"id": "item_xiaodao", "base": 2, "step": 1},
+    {"id": "item_hujia",   "base": 3, "step": 1},
+    {"id": "item_bengdai", "base": 3, "step": 2},
+]
+
+# 能造成伤害的牌 ID 集合（含基础小刀，用于巨武器大师、冰精、葵花宝典、街头小贩、鞭尸等判定）
 DAMAGE_ITEM_IDS = {
-    "item_xiaodao",          # 小刀: 1
+    "item_xiaodao",          # 小刀(基础): 1
     "item_zhadan",           # 炸弹: 1 AOE
-    "item_dianju",           # 电锯: 4
+    "item_dianju",           # 电锯: 3+
     "item_yishibishou",      # 仪式匕首: 1~2
     "item_shuangrenjujian",  # 双刃巨剑: 1~2 AOE
     "item_kexuelao",         # 科学佬: 1~3
@@ -25,9 +39,9 @@ DAMAGE_ITEM_IDS = {
     "item_shuangrenjian",    # 双刃剑: 1~2
 }
 
-# 最大伤害不低于 2 的道具牌（用于训练人偶）
+# 最大伤害不低于 2 的牌（用于训练人偶）
 MAX_DAMAGE_GE2_ITEM_IDS = {
-    "item_dianju",           # 4
+    "item_dianju",           # 3+
     "item_yishibishou",      # 2
     "item_shuangrenjujian",  # 2
     "item_kexuelao",         # 3
@@ -38,9 +52,8 @@ MAX_DAMAGE_GE2_ITEM_IDS = {
     "item_shuangrenjian",    # 2
 }
 
-# 不计入出牌次数的道具牌
+# 始终不计入出牌次数的道具牌（注：绷带在 V2 改为每回合首张免费，由引擎动态判定）
 FREE_ACTION_ITEM_IDS = {
-    "item_bengdai",
     "item_shafang",
     "item_dubo",
     "item_neihejiasu",
@@ -62,14 +75,22 @@ REACTION_ONLY_ITEM_IDS = {
 
 class CardDatabase:
     def __init__(self):
-        with open(os.path.join(DATA_DIR, "events.json"), "r", encoding="utf-8") as f:
-            self.events: List[Dict[str, Any]] = json.load(f)
-        with open(os.path.join(DATA_DIR, "abilities.json"), "r", encoding="utf-8") as f:
-            self.abilities: List[Dict[str, Any]] = json.load(f)
-        with open(os.path.join(DATA_DIR, "items.json"), "r", encoding="utf-8") as f:
-            self.items: List[Dict[str, Any]] = json.load(f)
-
+        self._uid_counter = 0
+        self.events: List[Dict[str, Any]] = []
+        self.abilities: List[Dict[str, Any]] = []
+        self.items: List[Dict[str, Any]] = []
         self.by_id: Dict[str, Dict[str, Any]] = {}
+        self.reload()
+
+    def reload(self):
+        with open(os.path.join(DATA_DIR, "events.json"), "r", encoding="utf-8") as f:
+            self.events = json.load(f)
+        with open(os.path.join(DATA_DIR, "abilities.json"), "r", encoding="utf-8") as f:
+            self.abilities = json.load(f)
+        with open(os.path.join(DATA_DIR, "items.json"), "r", encoding="utf-8") as f:
+            self.items = json.load(f)
+
+        self.by_id = {}
         for c in self.events:
             c["category"] = "event"
             c["image"] = f"/static/cards/events/{c['file']}"
@@ -79,11 +100,9 @@ class CardDatabase:
             c["image"] = f"/static/cards/abilities/{c['file']}"
             self.by_id[c["id"]] = c
         for c in self.items:
-            c["category"] = "item"
+            c["category"] = "basic" if (c.get("tier") == "basic" or c["id"] in BASIC_ITEM_IDS) else "item"
             c["image"] = f"/static/cards/items/{c['file']}"
             self.by_id[c["id"]] = c
-
-        self._uid_counter = 0
 
     def next_uid(self) -> str:
         self._uid_counter += 1
@@ -94,14 +113,29 @@ class CardDatabase:
         base["uid"] = self.next_uid()
         return base
 
-    def build_shop_deck(self) -> List[Dict[str, Any]]:
+    def build_item_deck(self) -> List[Dict[str, Any]]:
+        """随机商店道具牌堆：仅含非基础道具（37 种共 121 张）"""
         deck = []
         for c in self.items:
+            if c["id"] in BASIC_ITEM_IDS or c.get("tier") == "basic":
+                continue
             for _ in range(c.get("count", 1)):
                 deck.append(self.make_instance(c["id"]))
+        random.shuffle(deck)
+        return deck
+
+    def build_ability_deck(self) -> List[Dict[str, Any]]:
+        """随机商店能力牌堆：20 种能力牌每种 2 张（共 40 张）"""
+        deck = []
         for c in self.abilities:
-            for _ in range(c.get("count", 1)):
+            for _ in range(c.get("count", 2)):
                 deck.append(self.make_instance(c["id"]))
+        random.shuffle(deck)
+        return deck
+
+    def build_shop_deck(self) -> List[Dict[str, Any]]:
+        """兼容接口：返回非基础道具堆 + 能力堆合并"""
+        deck = self.build_item_deck() + self.build_ability_deck()
         random.shuffle(deck)
         return deck
 
@@ -109,6 +143,15 @@ class CardDatabase:
         deck = [self.make_instance(c["id"]) for c in self.events]
         random.shuffle(deck)
         return deck
+
+    def is_basic_card(self, card: Dict[str, Any]) -> bool:
+        return card.get("id") in BASIC_ITEM_IDS or card.get("category") == "basic"
+
+    def is_non_basic_item(self, card: Dict[str, Any]) -> bool:
+        return card.get("category") == "item" and not self.is_basic_card(card)
+
+    def is_playable_non_ability(self, card: Dict[str, Any]) -> bool:
+        return card.get("category") in ("item", "basic")
 
     def is_damage_item(self, card: Dict[str, Any]) -> bool:
         return card.get("id") in DAMAGE_ITEM_IDS

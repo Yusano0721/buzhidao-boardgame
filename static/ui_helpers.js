@@ -41,10 +41,13 @@
   function myStats(me, f, handCostSum, isMyTurn) {
     const used = f.item_plays_used || 0;
     const limit = f.item_plays_limit || 1;
+    const teamBadge = me.team
+      ? ` <span class="badge ${me.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${me.team === "blue" ? "蓝队" : "红队"}</span>`
+      : "";
     return `
-      <span class="me-plate" data-pid="${esc(me.id)}">${avatar(me, "lg")}${esc(me.name)}${isMyTurn ? ' <span class="badge badge-turn">你的回合</span>' : ""}</span>
+      <span class="me-plate" data-pid="${esc(me.id)}">${avatar(me, "lg")}${esc(me.name)}${teamBadge}${isMyTurn ? ' <span class="badge badge-turn">你的回合</span>' : ""}</span>
       ${coreStats(me)}
-      <span class="stat-mini ${used >= limit ? "warn" : ""}" title="本回合已出道具牌 / 上限">出牌 <b>${used}/${limit}</b></span>
+      <span class="stat-mini ${used >= limit ? "warn" : ""}" title="本回合已出非能力牌 / 上限">出牌 <b>${used}/${limit}</b></span>
       <span class="stat-mini" title="手牌价格总和（凑齐13可触发【13点】）">总价 <b>${handCostSum}</b></span>`;
   }
 

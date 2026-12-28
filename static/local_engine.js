@@ -1,4 +1,10 @@
 (() => {
+  const BASIC_ITEM_IDS = new Set(["item_xiaodao", "item_bengdai", "item_hujia"]);
+  const BASIC_SHOP_CONFIG = [
+    { id: "item_xiaodao", base: 2, step: 1 },
+    { id: "item_hujia",   base: 3, step: 1 },
+    { id: "item_bengdai", base: 3, step: 2 },
+  ];
   const DAMAGE_ITEM_IDS = new Set([
     "item_xiaodao", "item_zhadan", "item_dianju", "item_yishibishou",
     "item_shuangrenjujian", "item_kexuelao", "item_lunpandu",
@@ -11,7 +17,7 @@
     "item_jujian", "item_kuojian", "item_shuangrenjian",
   ]);
   const FREE_ACTION_ITEM_IDS = new Set([
-    "item_bengdai", "item_shafang", "item_dubo", "item_neihejiasu",
+    "item_shafang", "item_dubo", "item_neihejiasu",
   ]);
   const SHOP_PHASE_ITEM_IDS = new Set(["item_jiedai", "item_zhekouquan"]);
   const REACTION_ONLY_ITEM_IDS = new Set(["item_buzhun", "item_guanqiantouzi", "item_yuchujingren"]);
@@ -47,6 +53,7 @@
       this.items = catalog.items;
       this.byId = {};
       [...this.events, ...this.abilities, ...this.items].forEach((c) => {
+        if (BASIC_ITEM_IDS.has(c.id) || c.tier === "basic") c.category = "basic";
         this.byId[c.id] = c;
       });
       this._uid = 0;
@@ -57,21 +64,32 @@
       c.uid = "c" + this._uid;
       return c;
     }
-    buildShopDeck() {
+    buildItemDeck() {
       const deck = [];
       this.items.forEach((c) => {
-        const cnt = c.count || 1;
-        for (let i = 0; i < cnt; i++) deck.push(this.makeInstance(c.id));
-      });
-      this.abilities.forEach((c) => {
+        if (BASIC_ITEM_IDS.has(c.id) || c.tier === "basic") return;
         const cnt = c.count || 1;
         for (let i = 0; i < cnt; i++) deck.push(this.makeInstance(c.id));
       });
       return shuffle(deck);
     }
+    buildAbilityDeck() {
+      const deck = [];
+      this.abilities.forEach((c) => {
+        const cnt = c.count || 2;
+        for (let i = 0; i < cnt; i++) deck.push(this.makeInstance(c.id));
+      });
+      return shuffle(deck);
+    }
+    buildShopDeck() {
+      return shuffle([...this.buildItemDeck(), ...this.buildAbilityDeck()]);
+    }
     buildEventDeck() {
       return shuffle(this.events.map((c) => this.makeInstance(c.id)));
     }
+    isBasicCard(c) { return BASIC_ITEM_IDS.has(c.id) || c.category === "basic"; }
+    isNonBasicItem(c) { return c.category === "item" && !this.isBasicCard(c); }
+    isPlayableNonAbility(c) { return c.category === "item" || c.category === "basic"; }
     isDamageItem(c) { return DAMAGE_ITEM_IDS.has(c.id); }
     isMaxDamageGe2(c) { return MAX_DAMAGE_GE2_ITEM_IDS.has(c.id); }
   }
@@ -79,16 +97,17 @@
   const DB = new CardDB(window.CARDS_CATALOG);
 
   class Player {
-    constructor(pid, name, isAi = false, seat = 0) {
+    constructor(pid, name, isAi = false, seat = 0, team = null) {
       this.id = pid;
       this.name = name;
       this.is_ai = isAi;
       this.seat = seat;
+      this.team = team;
       this.hp = 6;
       this.max_hp = 6;
       this.armor = 0;
       this.max_armor = 2;
-      this.coins = 3;
+      this.coins = 5;
       this.alive = true;
       this.hand = [];
       this.abilities = [];
@@ -105,12 +124,19 @@
       this.skip_action_next = false;
       this.sharp_bonus = 0;
       this.lost_hp_since_last_turn = false;
+      this.chocolate_tokens = 0;
+      this.ghost_silenced_turns = 0;
 
       this.skip_action_this_turn = false;
       this.action_phases_left = 1;
       this.item_plays_used = 0;
       this.item_plays_limit = 1;
-      this.free_xiaodao_this_turn = false;
+      this.free_xiaodao_remaining = 0;
+      this.used_free_bandage_this_turn = false;
+      this.used_corpse_whip_this_turn = false;
+      this.quanshen_used_this_round = false;
+      this.basic_bought_counts = {};
+      this.basic_bought_total = 0;
       this.free_card_uids = new Set();
       this.blocked_card_uids = new Set();
       this.played_any_card_this_turn = false;
@@ -129,6 +155,7 @@
         name: this.name,
         is_ai: this.is_ai,
         seat: this.seat,
+        team: this.team,
         hp: this.hp,
         max_hp: this.max_hp,
         armor: this.armor,
@@ -151,10 +178,17 @@
           skip_action_this_turn: this.skip_action_this_turn,
           sharp_bonus: this.sharp_bonus,
           lost_hp_since_last_turn: this.lost_hp_since_last_turn,
+          chocolate_tokens: this.chocolate_tokens,
+          ghost_silenced_turns: this.ghost_silenced_turns,
           item_plays_used: this.item_plays_used,
           item_plays_limit: this.item_plays_limit,
           played_any_card_this_turn: this.played_any_card_this_turn,
-          free_xiaodao_this_turn: this.free_xiaodao_this_turn,
+          free_xiaodao_this_turn: this.free_xiaodao_remaining > 0,
+          free_xiaodao_remaining: this.free_xiaodao_remaining,
+          used_free_bandage_this_turn: this.used_free_bandage_this_turn,
+          used_corpse_whip_this_turn: this.used_corpse_whip_this_turn,
+          quanshen_used_this_round: this.quanshen_used_this_round,
+          basic_bought_total: this.basic_bought_total,
           free_card_uids: Array.from(this.free_card_uids),
           blocked_card_uids: Array.from(this.blocked_card_uids),
           used_refresh_this_turn: this.used_refresh_this_turn,
@@ -168,23 +202,39 @@
   }
 
   class GameEngine {
-    constructor(playersConfig) {
-      this.players = playersConfig.map((p, idx) => new Player(p.id, p.name, !!p.is_ai, idx));
+    constructor(playersConfig, gameMode = "ffa") {
+      this.game_mode = (gameMode === "2v2" && playersConfig.length === 4) ? "2v2" : "ffa";
+      let ordered = playersConfig.map((p) => ({ ...p }));
+      if (this.game_mode === "2v2") {
+        const reds = ordered.filter((p) => p.team === "red");
+        const blues = ordered.filter((p) => p.team === "blue");
+        if (reds.length === 2 && blues.length === 2) {
+          ordered = [reds[0], blues[0], reds[1], blues[1]];
+        } else {
+          ordered.forEach((p, i) => { p.team = i % 2 === 0 ? "red" : "blue"; });
+        }
+      }
+      this.players = ordered.map((p, idx) => new Player(p.id, p.name, !!p.is_ai, idx, this.game_mode === "2v2" ? p.team : null));
       this.playerMap = {};
       this.players.forEach((p) => { this.playerMap[p.id] = p; });
+      this.team_revived = { red: false, blue: false };
 
-      this.shop_deck = DB.buildShopDeck();
+      this.item_deck = DB.buildItemDeck();
+      this.ability_deck = DB.buildAbilityDeck();
       this.event_deck = DB.buildEventDeck();
-      this.discard_pile = [];
+      this.item_discard = [];
+      this.ability_discard = [];
       this.event_discard = [];
 
       this.turn_number = 0;
       this.current_idx = 0;
       this.phase = "init";
+      this.shop_type = "random";
       this.shop_return_phase = "action";
       this.shop_items = [];
       this.current_event = null;
       this.winner_id = null;
+      this.winner_team = null;
       this.logs = [];
       this.last_dice = null;
       this.version = 1;
@@ -194,8 +244,29 @@
       this._pendingQueue = [];
       this._afterEventPending = false;
 
-      this.log("游戏开始！洗混商店牌堆与事件牌堆，每位玩家初始 6 生命、0 护甲、3 金币。");
+      if (this.game_mode === "2v2") {
+        const rn = this.players.filter((p) => p.team === "red").map((p) => p.name).join("、");
+        const bn = this.players.filter((p) => p.team === "blue").map((p) => p.name).join("、");
+        this.log(`⚔️ 2v2 组队模式开始！红队【${rn}】 vs 蓝队【${bn}】（红蓝交错落座）。`);
+      }
+      this.log("游戏开始！洗混道具牌堆、能力牌堆与事件牌堆，每位玩家初始 6 生命、0 护甲、5 金币。");
       this.startTurn();
+    }
+
+    get shop_deck() { return this.item_deck; }
+    get discard_pile() { return this.item_discard; }
+    allDiscardCards() { return [...this.item_discard, ...this.ability_discard]; }
+    discardCard(card) {
+      if (!card || DB.isBasicCard(card)) return;
+      if (card.category === "ability") this.ability_discard.push(card);
+      else this.item_discard.push(card);
+    }
+    removeFromDiscard(card) {
+      let i = this.item_discard.indexOf(card);
+      if (i >= 0) { this.item_discard.splice(i, 1); return true; }
+      i = this.ability_discard.indexOf(card);
+      if (i >= 0) { this.ability_discard.splice(i, 1); return true; }
+      return false;
     }
 
     bump() { this.version += 1; }
@@ -205,10 +276,50 @@
     }
     get currentPlayer() { return this.players[this.current_idx]; }
     alivePlayers() { return this.players.filter((p) => p.alive); }
+    deadPlayers() { return this.players.filter((p) => !p.alive); }
     otherAlivePlayers(pid) { return this.players.filter((p) => p.alive && p.id !== pid); }
+    enemyAlivePlayers(pid) {
+      const me = this.getPlayer(pid);
+      if (this.game_mode === "2v2" && me && me.team) {
+        return this.players.filter((p) => p.alive && p.team !== me.team);
+      }
+      return this.otherAlivePlayers(pid);
+    }
+    teammateOf(pid) {
+      const me = this.getPlayer(pid);
+      if (this.game_mode !== "2v2" || !me || !me.team) return null;
+      return this.players.find((p) => p.id !== pid && p.team === me.team) || null;
+    }
     getPlayer(pid) { return this.playerMap[pid]; }
 
     checkGameOver() {
+      if (this.game_mode === "2v2") {
+        const ra = this.players.filter((p) => p.team === "red" && p.alive);
+        const ba = this.players.filter((p) => p.team === "blue" && p.alive);
+        if (ra.length === 0 || ba.length === 0) {
+          this.phase = "game_over";
+          this.pending = null;
+          this._pendingCb = null;
+          this._pendingQueue = [];
+          if (ra.length > 0) {
+            this.winner_team = "red";
+            this.winner_id = ra[0].id;
+            this.log("🏆 红队击败敌方全员，获得 2v2 胜利！", "win");
+          } else if (ba.length > 0) {
+            this.winner_team = "blue";
+            this.winner_id = ba[0].id;
+            this.log("🏆 蓝队击败敌方全员，获得 2v2 胜利！", "win");
+          } else {
+            this.winner_team = null;
+            this.winner_id = null;
+            this.log("💀 双方同归于尽，本局平局！", "win");
+          }
+          this.bump();
+          return true;
+        }
+        return false;
+      }
+
       const alive = this.alivePlayers();
       if (alive.length <= 1) {
         this.phase = "game_over";
@@ -228,13 +339,31 @@
       return false;
     }
 
-    drawShopCard() {
-      if (!this.shop_deck.length) {
-        if (!this.discard_pile.length) return null;
-        this.shop_deck = shuffle(this.discard_pile.splice(0));
-        this.log("商店牌堆已空，已将弃牌堆洗混重组成商店牌堆。");
+    drawItemCard() {
+      if (!this.item_deck.length) {
+        if (!this.item_discard.length) return null;
+        this.item_deck = shuffle(this.item_discard.splice(0));
+        this.log("道具牌堆已空，已将道具弃牌堆洗混重组。");
       }
-      return this.shop_deck.pop();
+      return this.item_deck.pop();
+    }
+
+    drawAbilityCard() {
+      if (!this.ability_deck.length) {
+        if (!this.ability_discard.length) return null;
+        this.ability_deck = shuffle(this.ability_discard.splice(0));
+        this.log("能力牌堆已空，已将能力弃牌堆洗混重组。");
+      }
+      return this.ability_deck.pop();
+    }
+
+    drawShopCard() {
+      const ic = this.item_deck.length + this.item_discard.length;
+      const ac = this.ability_deck.length + this.ability_discard.length;
+      if (ic === 0 && ac === 0) return null;
+      if (ic === 0) return this.drawAbilityCard();
+      if (ac === 0) return this.drawItemCard();
+      return Math.random() * (ic + ac) < ic ? this.drawItemCard() : this.drawAbilityCard();
     }
 
     drawEventCard() {
@@ -300,6 +429,9 @@
         this._afterEventPending = false;
         this._finishStartPhase();
       }
+      if (["prepare", "shop", "action"].includes(this.phase) && !this.pending && !this.currentPlayer.alive) {
+        this._advanceToNextPlayer();
+      }
     }
 
     gainCoins(pid, amount, reason = "") {
@@ -361,18 +493,17 @@
       p.hand.push(card);
       const prefix = reason ? `${reason}：` : "";
       this.log(`🃏 ${prefix}${p.name} 获得手牌【${card.name}】。`);
-      this._checkHandOverflow(pid);
     }
 
-    _checkHandOverflow(pid) {
+    _checkHandOverflow(pid, onDone = null) {
       const p = this.getPlayer(pid);
-      if (!p.alive || p.hand.length <= 5) return;
+      if (!p.alive || p.hand.length <= 5) { if (onDone) onDone(); return; }
       const overflow = p.hand.length - 5;
       this.pushPending({
         type: "choose_cards",
         player_id: pid,
-        title: "手牌数量超过上限（5张）",
-        description: `你当前有 ${p.hand.length} 张手牌，请选择 ${overflow} 张牌弃置替换。`,
+        title: "回合结束：手牌数量超过上限（5张）",
+        description: `你当前有 ${p.hand.length} 张手牌，回合结束最多保留 5 张，请选择 ${overflow} 张牌弃置。`,
         cards: deepClone(p.hand),
         min_select: overflow,
         max_select: overflow,
@@ -384,37 +515,59 @@
           const idx = p.hand.findIndex((c) => c.uid === uid);
           if (idx >= 0) {
             const disc = p.hand.splice(idx, 1)[0];
-            this.discard_pile.push(disc);
-            this.log(`🗑️ ${p.name} 手牌超限，弃置了【${disc.name}】。`);
+            this.discardCard(disc);
+            this.log(`🗑️ ${p.name} 回合结束手牌超限，弃置了【${disc.name}】。`);
             removed++;
           }
         }
         while (p.hand.length > 5) {
           const disc = p.hand.pop();
-          this.discard_pile.push(disc);
-          this.log(`🗑️ ${p.name} 手牌超限，弃置了【${disc.name}】。`);
+          this.discardCard(disc);
+          this.log(`🗑️ ${p.name} 回合结束手牌超限，弃置了【${disc.name}】。`);
         }
+        if (onDone) onDone();
       }, true);
+    }
+
+    _triggerQuanshenAfterHpLoss(p) {
+      if (!p.alive || p.quanshen_used_this_round || p.armor > 0) return;
+      if (!p.hasAbility("ability_quanshen")) return;
+      const beforeA = p.armor;
+      p.armor = Math.min(p.max_armor, p.armor + 2);
+      const gained = p.armor - beforeA;
+      if (gained > 0) {
+        p.temp_armor_loss += gained;
+        p.quanshen_used_this_round = true;
+        this.log(`🦔 ${p.name} 触发【蜷身】，失去生命后获得 ${gained} 点临时护甲（下回合开始失效）！`, "armor");
+      }
     }
 
     loseHpDirect(pid, amount, reason = "") {
       const p = this.getPlayer(pid);
       if (!p.alive || amount <= 0) return;
+      const before = p.hp;
       p.hp = Math.max(0, p.hp - amount);
-      p.lost_hp_since_last_turn = true;
+      const lost = before - p.hp;
+      if (lost > 0) p.lost_hp_since_last_turn = true;
       const prefix = reason ? `${reason}：` : "";
       this.log(`💔 ${prefix}${p.name} 失去 ${amount} 点生命（${p.hp}/${p.max_hp}）。`, "damage");
       if (p.hp <= 0) this._handleDeath(p);
+      else if (lost > 0) this._triggerQuanshenAfterHpLoss(p);
     }
 
     _handleDeath(p) {
       if (!p.alive) return;
       p.alive = false;
-      p.hand.forEach((c) => this.discard_pile.push(c));
+      p.hand.forEach((c) => this.discardCard(c));
       p.hand = [];
-      p.abilities.forEach((a) => this.discard_pile.push(a));
-      p.abilities = [];
-      this.log(`☠️ ${p.name} 生命值归零，退出游戏！`, "damage");
+      if (this.game_mode === "2v2") {
+        this.log(`☠️ ${p.name} 生命值归零倒下！（已生效能力牌冻结保留，队友可跳过一整回合将其复活）`, "damage");
+      } else {
+        p.abilities.forEach((a) => this.discardCard(a));
+        p.abilities = [];
+        p.ghost_silenced_turns = 0;
+        this.log(`☠️ ${p.name} 生命值归零，化为幽灵！（此后轮到回合可掷骰 5-6 攻击存活玩家）`, "damage");
+      }
       this.checkGameOver();
     }
 
@@ -428,7 +581,7 @@
         return;
       }
 
-      const hasBalance = p.hasAbility("ability_pingheng");
+      const hasBalance = p.hasAbility("ability_pingheng") && p.coins >= 3;
       const hasAdv = p.hasAbility("ability_youshi");
       const loadedCards = p.hand.filter((c) => c.id === "item_guanqiantouzi" && !p.blocked_card_uids.has(c.uid));
 
@@ -444,7 +597,7 @@
           if (idx >= interrupters.length) { callback(curVal); return; }
           const op = interrupters[idx];
           if (!op.alive) { askNext(idx + 1, curVal); return; }
-          const card = op.hand.find((c) => c.id === "item_yuchujingren");
+          const card = op.hand.find((c) => c.id === "item_yuchujingren" && !op.blocked_card_uids.has(c.uid));
           if (!card) { askNext(idx + 1, curVal); return; }
           this.pushPending({
             type: "choose_option",
@@ -459,7 +612,7 @@
             if (res.choice === "use") {
               const ci = op.hand.indexOf(card);
               if (ci >= 0) op.hand.splice(ci, 1);
-              this.discard_pile.push(card);
+              this.discardCard(card);
               const nv = randInt(1, 6);
               this.last_dice = { player_id: op.id, player_name: op.name, value: nv, reason: `语出惊人改判(${reason})` };
               this.log(`🗣️ ${op.name} 打出【语出惊人】，重掷出 ${nv} 点覆盖了 ${p.name} 的 ${curVal} 点！`, "dice");
@@ -473,8 +626,34 @@
         askNext(0, val);
       };
 
+      const offerChocolate = (curVal) => {
+        if (p.chocolate_tokens <= 0) { afterOwnRoll(curVal); return; }
+        const opts = [{ value: "keep", label: `保留点数 (${curVal})` }];
+        if (curVal < 6) opts.push({ value: "plus", label: `🍫 消耗巧克力标记：点数 +1（变为 ${curVal + 1}）` });
+        if (curVal > 1) opts.push({ value: "minus", label: `🍫 消耗巧克力标记：点数 -1（变为 ${curVal - 1}）` });
+        this.pushPending({
+          type: "choose_option",
+          player_id: pid,
+          title: `🍫 巧克力标记微调（当前点数：${curVal}）`,
+          description: `你为「${reason}」掷出了 ${curVal} 点，是否消耗 1 枚巧克力标记调整点数？`,
+          options: opts,
+        }, (res) => {
+          if (res.choice === "plus" && p.chocolate_tokens > 0 && curVal < 6) {
+            p.chocolate_tokens -= 1;
+            this.log(`🍫 ${p.name} 消耗巧克力标记，将点数 ${curVal} 改为 ${curVal + 1}！`, "dice");
+            afterOwnRoll(curVal + 1);
+          } else if (res.choice === "minus" && p.chocolate_tokens > 0 && curVal > 1) {
+            p.chocolate_tokens -= 1;
+            this.log(`🍫 ${p.name} 消耗巧克力标记，将点数 ${curVal} 改为 ${curVal - 1}！`, "dice");
+            afterOwnRoll(curVal - 1);
+          } else {
+            afterOwnRoll(curVal);
+          }
+        }, true);
+      };
+
       const offerLoaded = (rawVal) => {
-        if (!loadedCards.length) { afterOwnRoll(rawVal); return; }
+        if (!loadedCards.length) { offerChocolate(rawVal); return; }
         const opts = [{ value: "keep", label: `保留原点数 (${rawVal})` }];
         for (let d = 1; d <= 6; d++) opts.push({ value: `set_${d}`, label: `用【灌铅骰子】改为 ${d} 点` });
         this.pushPending({
@@ -490,12 +669,12 @@
             const lc = loadedCards[0];
             const ci = p.hand.indexOf(lc);
             if (ci >= 0) p.hand.splice(ci, 1);
-            this.discard_pile.push(lc);
+            this.discardCard(lc);
             this.log(`🎯 ${p.name} 打出【灌铅骰子】，将点数改为 ${tv}！`, "dice");
             this._triggerAfterItemPlayed(p, lc, null, true);
-            afterOwnRoll(tv);
+            offerChocolate(tv);
           } else {
-            afterOwnRoll(rawVal);
+            offerChocolate(rawVal);
           }
         }, true);
       };
@@ -504,7 +683,7 @@
         const r1 = randInt(1, 6);
         const r2 = hasAdv ? randInt(1, 6) : null;
         const opts = [];
-        if (hasBalance) opts.push({ value: "balance", label: "【平衡】放弃掷骰，视为 3 点" });
+        if (hasBalance) opts.push({ value: "balance", label: "【平衡】花费 3 金币，视为掷出 3 点" });
         if (hasAdv) {
           opts.push({ value: `pick_${r1}`, label: `【优势】取第1颗骰子：${r1} 点` });
           opts.push({ value: `pick_${r2}`, label: `【优势】取第2颗骰子：${r2} 点` });
@@ -519,8 +698,9 @@
           options: opts,
         }, (res) => {
           const ch = res.choice || "";
-          if (ch === "balance") {
-            this.log(`⚖️ ${p.name} 发动【平衡】，视为掷出 3 点！`, "dice");
+          if (ch === "balance" && p.coins >= 3) {
+            this.loseCoins(p.id, 3, "平衡定3点");
+            this.log(`⚖️ ${p.name} 发动【平衡】花费 3 金币，视为掷出 3 点！`, "dice");
             offerLoaded(3);
           } else if (ch.startsWith("pick_")) {
             offerLoaded(parseInt(ch.split("_")[1], 10));
@@ -553,15 +733,6 @@
 
       const continueAfterDodge = () => {
         if (!target.alive) { if (onDone) onDone(); return; }
-        if (target.armor === 0 && target.hasAbility("ability_quanshen")) {
-          const beforeA = target.armor;
-          target.armor = Math.min(target.max_armor, target.armor + 2);
-          const gained = target.armor - beforeA;
-          if (gained > 0) {
-            target.temp_armor_loss += gained;
-            this.log(`🦔 ${target.name} 触发【蜷身】，临时获得 ${gained} 点护甲！`, "armor");
-          }
-        }
         if (target.armor > 0 && !ignoreArmor && src && src.alive && src.id !== target.id && src.hasAbility("ability_pojia") && src.hand.length > 0) {
           this.pushPending({
             type: "choose_cards",
@@ -577,7 +748,7 @@
               const idx = src.hand.findIndex((c) => c.uid === uids[0]);
               if (idx >= 0) {
                 const disc = src.hand.splice(idx, 1)[0];
-                this.discard_pile.push(disc);
+                this.discardCard(disc);
                 this.log(`💥 ${src.name} 发动【破甲】弃置【${disc.name}】，本次 ${dmg} 点伤害无视护甲！`, "damage");
                 this._applyFinalDamage(target, dmg, true, reason);
                 if (onDone) onDone();
@@ -616,9 +787,12 @@
         target.armor -= blocked;
       }
       const rem = dmg - blocked;
+      let actualLost = 0;
       if (rem > 0) {
+        const beforeHp = target.hp;
         target.hp = Math.max(0, target.hp - rem);
-        target.lost_hp_since_last_turn = true;
+        actualLost = beforeHp - target.hp;
+        if (actualLost > 0) target.lost_hp_since_last_turn = true;
       }
       if (blocked > 0 && rem > 0) {
         this.log(`⚔️ ${prefix}${target.name} 护甲抵挡 ${blocked} 点，受到 ${rem} 点伤害（HP ${target.hp}/${target.max_hp}，甲 ${target.armor}）。`, "damage");
@@ -628,14 +802,79 @@
         this.log(`⚔️ ${prefix}${target.name} 受到 ${rem} 点伤害（HP ${target.hp}/${target.max_hp}）。`, "damage");
       }
       if (target.hp <= 0) this._handleDeath(target);
+      else if (actualLost > 0) this._triggerQuanshenAfterHpLoss(target);
     }
 
     // ---------------- 回合流程 ----------------
+    _advanceToNextPlayer() {
+      if (this.checkGameOver()) return;
+      this.current_idx = (this.current_idx + 1) % this.players.length;
+      this.startTurn();
+    }
+
+    _runGhostTurn(p) {
+      this.turn_number += 1;
+      this.phase = "ghost";
+      this.current_event = null;
+      this.shop_items = [];
+      this.last_dice = null;
+      if (p.ghost_silenced_turns > 0) {
+        p.ghost_silenced_turns -= 1;
+        this.log(`🪦 幽灵【${p.name}】正处于鞭尸压制中，跳过本次幽灵掷骰（剩余 ${p.ghost_silenced_turns} 回合）。`, "turn");
+        this._advanceToNextPlayer();
+        return;
+      }
+      this.log(`━━━━ 第 ${this.turn_number} 回合：👻 ${p.name} 的幽灵回合 ━━━━`, "turn");
+      this.pushPending({
+        type: "choose_option",
+        player_id: p.id,
+        title: `👻 ${p.name} 的幽灵回合`,
+        description: "你已阵亡化为幽灵。掷一次骰子，若点数为 5 或 6 可对任意一名存活玩家造成 1 点伤害：",
+        options: [
+          { value: "roll", label: "🎲 掷骰尝试袭击（5-6 造成 1 伤）" },
+          { value: "skip", label: "跳过" },
+        ],
+      }, (res) => {
+        if (res.choice === "skip") { this._advanceToNextPlayer(); return; }
+        const val = randInt(1, 6);
+        this.last_dice = { player_id: p.id, player_name: `👻${p.name}`, value: val, reason: "幽灵袭击" };
+        if (val >= 5) {
+          this.log(`👻 ${p.name} 掷出了 ${val} 点！可以对一名存活玩家造成 1 点伤害！`, "dice");
+          const alive = this.alivePlayers();
+          if (!alive.length) { this._advanceToNextPlayer(); return; }
+          if (alive.length === 1) {
+            this.dealDamage(null, alive[0].id, 1, `幽灵(${p.name})袭击`, false, false, () => this._advanceToNextPlayer());
+            return;
+          }
+          this.pushPending({
+            type: "choose_option",
+            player_id: p.id,
+            title: `👻 幽灵袭击（掷出 ${val} 点）`,
+            description: "选择一名存活玩家，对其造成 1 点伤害：",
+            options: alive.map((t) => ({ value: t.id, label: `${t.name}（❤️${t.hp}/${t.max_hp} 🛡️${t.armor}）` })),
+          }, (res2) => {
+            const tp = res2.choice ? this.getPlayer(res2.choice) : null;
+            if (tp && tp.alive) this.dealDamage(null, tp.id, 1, `幽灵(${p.name})袭击`, false, false, () => this._advanceToNextPlayer());
+            else this._advanceToNextPlayer();
+          }, true);
+        } else {
+          this.log(`👻 ${p.name} 掷出了 ${val} 点（需 5 或 6），未能袭击任何玩家。`, "dice");
+          this._advanceToNextPlayer();
+        }
+      });
+    }
+
     startTurn() {
       if (this.checkGameOver()) return;
-      while (!this.players[this.current_idx].alive) {
-        this.current_idx = (this.current_idx + 1) % this.players.length;
+      if (this.game_mode === "2v2") {
+        while (!this.players[this.current_idx].alive) {
+          this.current_idx = (this.current_idx + 1) % this.players.length;
+        }
+      } else if (!this.players[this.current_idx].alive) {
+        this._runGhostTurn(this.players[this.current_idx]);
+        return;
       }
+
       this.turn_number += 1;
       const p = this.currentPlayer;
       this.phase = "start";
@@ -648,7 +887,12 @@
       p.action_phases_left = 1;
       p.item_plays_used = 0;
       p.item_plays_limit = 1;
-      p.free_xiaodao_this_turn = false;
+      p.free_xiaodao_remaining = 0;
+      p.used_free_bandage_this_turn = false;
+      p.used_corpse_whip_this_turn = false;
+      p.quanshen_used_this_round = false;
+      p.basic_bought_counts = {};
+      p.basic_bought_total = 0;
       p.free_card_uids.clear();
       p.blocked_card_uids.clear();
       p.played_any_card_this_turn = false;
@@ -661,7 +905,8 @@
       if (p.debt_due > 0) { p.debt_ready_this_turn += p.debt_due; p.debt_due = 0; }
       if (p.smoke_prevent > 0) p.smoke_prevent = 0;
 
-      this.log(`━━━━ 第 ${this.turn_number} 回合：${p.name} 的回合 ━━━━`, "turn");
+      const tTag = p.team === "red" ? "🔴红队 " : (p.team === "blue" ? "🔵蓝队 " : "");
+      this.log(`━━━━ 第 ${this.turn_number} 回合：${tTag}${p.name} 的回合 ━━━━`, "turn");
 
       if (p.temp_armor_loss > 0) {
         const lostA = Math.min(p.armor, p.temp_armor_loss);
@@ -676,53 +921,95 @@
         if (this.phase === "game_over") return;
         if (!p.alive) { this.endTurn(); return; }
       }
-      if (p.skip_action_this_turn) this.log(`🚫 ${p.name} 受【乐不思蜀】影响，本回合将跳过行动阶段！`);
 
-      const proceedEventDraw = () => {
-        if (this.phase === "game_over") return;
-        if (!p.alive) { this.endTurn(); return; }
-        this._afterEventPending = true;
-        if (p.stargaze_next) {
-          p.stargaze_next = false;
-          const drawn = [this.drawEventCard(), this.drawEventCard(), this.drawEventCard()].filter(Boolean);
-          if (drawn.length > 1) {
-            this.pushPending({
-              type: "choose_option",
-              player_id: p.id,
-              title: "🔭 观星：选择本回合的事件牌",
-              description: "你从事件牌堆摸出 3 张牌，选择其中 1 张触发：",
-              options: drawn.map((e) => ({ value: e.uid, label: `【${e.name}】${e.effect}` })),
-            }, (res) => {
-              const chosen = drawn.find((e) => e.uid === res.choice) || drawn[0];
-              drawn.forEach((e) => { if (e.uid !== chosen.uid) this.event_discard.push(e); });
-              this._triggerEvent(p, chosen);
+      const continueNormalStart = () => {
+        if (p.skip_action_this_turn) this.log(`🚫 ${p.name} 受【乐不思蜀】影响，本回合将跳过行动阶段！`);
+
+        const proceedEventDraw = () => {
+          if (this.phase === "game_over") return;
+          if (!p.alive) { this.endTurn(); return; }
+          this._afterEventPending = true;
+          if (p.stargaze_next) {
+            p.stargaze_next = false;
+            const drawn = [this.drawEventCard(), this.drawEventCard(), this.drawEventCard()].filter(Boolean);
+            if (drawn.length > 1) {
+              this.pushPending({
+                type: "choose_option",
+                player_id: p.id,
+                title: "🔭 观星：选择本回合的事件牌",
+                description: "你从事件牌堆摸出 3 张牌，选择其中 1 张触发：",
+                options: drawn.map((e) => ({ value: e.uid, label: `【${e.name}】${e.effect}` })),
+              }, (res) => {
+                const chosen = drawn.find((e) => e.uid === res.choice) || drawn[0];
+                drawn.forEach((e) => { if (e.uid !== chosen.uid) this.event_discard.push(e); });
+                this._triggerEvent(p, chosen);
+                this._pumpPendingQueue();
+              });
+              return;
+            } else if (drawn.length === 1) {
+              this._triggerEvent(p, drawn[0]);
               this._pumpPendingQueue();
-            });
-            return;
-          } else if (drawn.length === 1) {
-            this._triggerEvent(p, drawn[0]);
-            this._pumpPendingQueue();
-            return;
+              return;
+            }
           }
+          const ev = this.drawEventCard();
+          if (ev) this._triggerEvent(p, ev);
+          this._pumpPendingQueue();
+        };
+
+        if (p.hasAbility("ability_dongzuoruchao")) {
+          this.requestDice(p.id, "动作如潮", (val) => {
+            if (val === 6) {
+              p.action_phases_left = 2;
+              this.log(`⚡ ${p.name} 触发【动作如潮】掷出 6 点，本回合可进行两次行动阶段！`, "dice");
+            } else {
+              this.log(`⚡ ${p.name} 触发【动作如潮】掷出 ${val} 点，未获得额外行动阶段。`);
+            }
+            proceedEventDraw();
+          });
+        } else {
+          proceedEventDraw();
         }
-        const ev = this.drawEventCard();
-        if (ev) this._triggerEvent(p, ev);
-        this._pumpPendingQueue();
       };
 
-      if (p.hasAbility("ability_dongzuoruchao")) {
-        this.requestDice(p.id, "动作如潮", (val) => {
-          if (val === 6) {
-            p.action_phases_left = 2;
-            this.log(`⚡ ${p.name} 触发【动作如潮】掷出 6 点，本回合可进行两次行动阶段！`, "dice");
+      const mate = this.teammateOf(p.id);
+      if (this.game_mode === "2v2" && mate && !mate.alive && p.team && !this.team_revived[p.team]) {
+        this.pushPending({
+          type: "choose_option",
+          player_id: p.id,
+          title: `✨ 2v2 队友复活：${mate.name}`,
+          description: `你的队友【${mate.name}】已阵亡。是否跳过自身一整个回合将其以 2 生命、5 金币、保留原能力牌复活？（每队整局限 1 次）`,
+          options: [
+            { value: "revive", label: `✨ 跳过本回合，立即复活【${mate.name}】` },
+            { value: "normal", label: "暂不复活，正常进行本回合" },
+          ],
+        }, (res) => {
+          if (res.choice === "revive") {
+            this.team_revived[p.team] = true;
+            mate.alive = true;
+            mate.hp = Math.min(2, mate.max_hp);
+            mate.armor = 0;
+            mate.coins = 5;
+            mate.hand = [];
+            mate.temp_hp_loss = 0;
+            mate.temp_armor_loss = 0;
+            mate.smoke_prevent = 0;
+            mate.debt_due = 0;
+            mate.debt_ready_this_turn = 0;
+            mate.skip_action_next = false;
+            mate.skip_action_this_turn = false;
+            mate.sharp_bonus = 0;
+            mate.lost_hp_since_last_turn = false;
+            this.log(`✨ ${p.name} 跳过自身一整个回合，成功复活了队友【${mate.name}】！（2 生命、5 金币、保留原能力牌）`, "heal");
+            this.endTurn();
           } else {
-            this.log(`⚡ ${p.name} 触发【动作如潮】掷出 ${val} 点，未获得额外行动阶段。`);
+            continueNormalStart();
           }
-          proceedEventDraw();
         });
-      } else {
-        proceedEventDraw();
+        return;
       }
+
+      continueNormalStart();
     }
 
     _finishStartPhase() {
@@ -751,7 +1038,23 @@
       if (eid === "event_gushenzhushi") { this.alivePlayers().forEach((pl) => this.dealDamage(null, pl.id, 1, "古神注视")); return; }
       if (eid === "event_taoyuanjieyi") { this.alivePlayers().forEach((pl) => this.healHp(pl.id, 1, "桃园结义")); return; }
       if (eid === "event_xiangpiaopiao") { this.healHp(p.id, 1, "香飘飘热饮"); return; }
-      if (eid === "event_fendian") { this._openShop(p, "prepare", true); return; }
+      if (eid === "event_fendian") {
+        this.pushPending({
+          type: "choose_option",
+          player_id: p.id,
+          title: "🏪 分店：选择要逛的商店",
+          description: ev.flavor || "",
+          event: ev,
+          options: [
+            { value: "random", label: "🏪 打开随机商店（3 道具 + 1 能力）" },
+            { value: "basic", label: "🧰 打开基础商店（小刀 / 护甲 / 绷带）" },
+          ],
+        }, (res) => {
+          if (res.choice === "basic") this._openBasicShop(p, "prepare", true);
+          else this._openShop(p, "prepare", true);
+        });
+        return;
+      }
 
       if (eid === "event_chubuqudefangjian") {
         const secretVal = randInt(1, 6);
@@ -795,7 +1098,7 @@
         }
         const auctionStep = (idx) => {
           if (idx >= order.length || !goods.length) {
-            goods.forEach((g) => this.discard_pile.push(g));
+            goods.forEach((g) => this.discardCard(g));
             return;
           }
           const bidder = this.getPlayer(order[idx]);
@@ -841,7 +1144,7 @@
       const dmgCards = p.hand.filter((c) => DB.isDamageItem(c));
       const ge2Cards = p.hand.filter((c) => DB.isMaxDamageGe2(c));
       const ge3Cards = p.hand.filter((c) => (c.cost || 0) >= 3);
-      const discLe4 = this.discard_pile.filter((c) => (c.cost || 0) <= 4);
+      const discLe4 = this.allDiscardCards().filter((c) => (c.cost || 0) <= 4);
 
       const ask = (options, handler) => {
         this.pushPending({
@@ -881,7 +1184,7 @@
               this.requestDice(p.id, "垃圾回收(淘垃圾)", (v) => {
                 if (v === 1) this.gainCoins(p.id, 1, "垃圾回收-纸板");
                 else if (v <= 4) this.gainCoins(p.id, 4, "垃圾回收-有用零件");
-                else { this.gainCoins(p.id, 2, "垃圾回收-大货"); this._askPickFromDiscard(p, this.discard_pile, "从弃牌堆选 1 张牌加入手牌"); }
+                else { this.gainCoins(p.id, 2, "垃圾回收-大货"); this._askPickFromDiscard(p, this.allDiscardCards(), "从弃牌堆选 1 张牌加入手牌"); }
               });
             });
           } else if (ch === "2" && p.coins >= 2) {
@@ -899,7 +1202,7 @@
           { value: "2", label: "(2) 逃跑" },
         ], (ch) => {
           if (ch === "1") {
-            p.abilities.forEach((a) => this.discard_pile.push(a));
+            p.abilities.forEach((a) => this.discardCard(a));
             p.abilities = [];
             p.max_abilities = Math.max(0, p.max_abilities - 1);
             p.alien_mod = true;
@@ -916,9 +1219,9 @@
             this.requestDice(p.id, "奇怪商人", (v) => {
               if (v <= 2) this.log("奇怪商人：买到一堆无用的垃圾。");
               else if (v <= 4) this.gainCoins(p.id, 3, "奇怪商人-珠宝");
-              else if (p.hand.length && this.discard_pile.length) {
+              else if (p.hand.length && this.allDiscardCards().length) {
                 this._askDiscardCards(p, p.hand, 0, 1, "神秘大奖：可弃置 1 张手牌换取弃牌堆 1 张牌", (d) => {
-                  if (d.length) this._askPickFromDiscard(p, this.discard_pile, "神秘大奖：从弃牌堆选 1 张牌加入手牌");
+                  if (d.length) this._askPickFromDiscard(p, this.allDiscardCards(), "神秘大奖：从弃牌堆选 1 张牌加入手牌");
                 });
               }
             });
@@ -936,9 +1239,12 @@
         });
       } else if (eid === "event_qiaokeli") {
         ask([
-          { value: "1", label: "(1) 吃了：甜甜的，但也没别的感觉了" },
-          { value: "2", label: "(2) 扔了喂狗" },
-        ], (ch) => this.log(ch === "1" ? `🍫 ${p.name} 吃了金币巧克力，甜甜的。` : `🐶 ${p.name} 把巧克力扔了喂狗。`));
+          { value: "1", label: "(1) 吃了：甜甜的，获得 1 枚巧克力标记（下次掷骰可 ±1）" },
+          { value: "2", label: "(2) 扔了喂狗：无事发生" },
+        ], (ch) => {
+          if (ch === "1") { p.chocolate_tokens += 1; this.log(`🍫 ${p.name} 吃了金币巧克力，获得 1 枚巧克力标记！`, "event"); }
+          else this.log(`🐶 ${p.name} 把巧克力扔了喂狗。`);
+        });
       } else if (eid === "event_yingjiyiliaozhan") {
         ask([
           { value: "1", label: "(1) 接受治疗：花费 3 金币，恢复 1 生命", disabled: p.coins < 3 },
@@ -1029,7 +1335,7 @@
               const c = this.drawShopCard();
               if (!c) break;
               if ((c.cost || 0) <= 4) { this.giveCardToHand(p.id, c, "藏宝图宝藏"); break; }
-              this.discard_pile.push(c);
+              this.discardCard(c);
               this.log(`🗺️ 藏宝图摸到【${c.name}】（${c.cost}金 > 4），弃置重摸。`);
             }
           } else this.gainCoins(p.id, 3, "卖掉藏宝图");
@@ -1076,16 +1382,33 @@
         });
       } else if (eid === "event_duma") {
         ask([
-          { value: "1", label: "(1) 押白马：1-4 赢半注（向上取整），5-6 输掉押注", disabled: p.coins < 1 },
-          { value: "2", label: "(2) 押黑马：1-2 赢全注，3-4 退本，5-6 输掉押注", disabled: p.coins < 1 },
+          { value: "1", label: "(1) 押白马（至少2金）：1-4 赢半注（向下取整，至少+1），5-6 输掉", disabled: p.coins < 2 },
+          { value: "2", label: "(2) 押黑马：1-2 赢全注，3-4 退本金，5-6 输掉", disabled: p.coins < 1 },
           { value: "3", label: "(3) 遵纪守法，拒绝赌博" },
         ], (ch) => {
-          if ((ch === "1" || ch === "2") && p.coins >= 1) {
-            const horse = ch === "1" ? "白马" : "黑马";
+          if (ch === "1" && p.coins >= 2) {
             this.pushPending({
               type: "choose_number",
               player_id: p.id,
-              title: `🐎 赌马：押注${horse}`,
+              title: "🐎 赌马：押注白马",
+              description: `请选择押注金币数量（2 ~ ${p.coins}）：`,
+              min: 2,
+              max: p.coins,
+              default: Math.min(2, p.coins),
+            }, (res) => {
+              const bet = Math.max(2, Math.min(p.coins, parseInt(res.number || 2, 10)));
+              p.coins -= bet;
+              this.log(`🐎 ${p.name} 押注 ${bet} 金币在【白马】上！`);
+              this.requestDice(p.id, "赌马(白马)", (v) => {
+                if (v <= 4) { p.coins += bet; this.gainCoins(p.id, Math.max(1, Math.floor(bet / 2)), "押白马获胜(返本+盈利)"); }
+                else this.log(`🐎 白马落败，${p.name} 失去了 ${bet} 金币。`);
+              });
+            }, true);
+          } else if (ch === "2" && p.coins >= 1) {
+            this.pushPending({
+              type: "choose_number",
+              player_id: p.id,
+              title: "🐎 赌马：押注黑马",
               description: `请选择押注金币数量（1 ~ ${p.coins}）：`,
               min: 1,
               max: p.coins,
@@ -1093,16 +1416,11 @@
             }, (res) => {
               const bet = Math.max(1, Math.min(p.coins, parseInt(res.number || 1, 10)));
               p.coins -= bet;
-              this.log(`🐎 ${p.name} 押注 ${bet} 金币在【${horse}】上！`);
-              this.requestDice(p.id, `赌马(${horse})`, (v) => {
-                if (ch === "1") {
-                  if (v <= 4) { p.coins += bet; this.gainCoins(p.id, Math.ceil(bet / 2), "押白马获胜(返本+盈利)"); }
-                  else this.log(`🐎 白马落败，${p.name} 失去了 ${bet} 金币。`);
-                } else {
-                  if (v <= 2) { p.coins += bet; this.gainCoins(p.id, bet, "押黑马大胜(返本+盈利)"); }
-                  else if (v <= 4) { p.coins += bet; this.log(`🐎 赛场平局，退回 ${p.name} 所押的 ${bet} 金币。`); }
-                  else this.log(`🐎 黑马落败，${p.name} 失去了 ${bet} 金币。`);
-                }
+              this.log(`🐎 ${p.name} 押注 ${bet} 金币在【黑马】上！`);
+              this.requestDice(p.id, "赌马(黑马)", (v) => {
+                if (v <= 2) { p.coins += bet; this.gainCoins(p.id, bet, "押黑马大胜(返本+盈利)"); }
+                else if (v <= 4) { p.coins += bet; this.log(`🐎 赛场平局，退回 ${p.name} 所押的 ${bet} 金币。`); }
+                else this.log(`🐎 黑马落败，${p.name} 失去了 ${bet} 金币。`);
               });
             }, true);
           } else this.log(`${p.name} 遵纪守法，拒绝了赌博。`);
@@ -1169,7 +1487,7 @@
           const idx = p.hand.findIndex((c) => c.uid === uid);
           if (idx >= 0) {
             const d = p.hand.splice(idx, 1)[0];
-            this.discard_pile.push(d);
+            this.discardCard(d);
             discarded.push(d);
             this.log(`🗑️ ${p.name} 弃置了【${d.name}】。`);
           }
@@ -1191,27 +1509,60 @@
         description: "请从弃牌堆中选择 1 张牌加入手牌：",
         options: opts,
       }, (res) => {
-        const idx = this.discard_pile.findIndex((c) => c.uid === res.choice);
-        if (idx >= 0) this.giveCardToHand(p.id, this.discard_pile.splice(idx, 1)[0], "回收");
+        for (const pile of [this.item_discard, this.ability_discard]) {
+          const idx = pile.findIndex((c) => c.uid === res.choice);
+          if (idx >= 0) { this.giveCardToHand(p.id, pile.splice(idx, 1)[0], "回收"); return; }
+        }
       }, true);
     }
 
     // ---------------- 商店与准备阶段 ----------------
     _openShop(p, returnPhase = "action", isBranch = false) {
       this.phase = "shop";
+      this.shop_type = "random";
       this.shop_return_phase = returnPhase;
       p.shop_bought_count = 0;
-      const count = p.hasAbility("ability_gouwuche") ? 4 : 3;
+      const itemCnt = p.hasAbility("ability_gouwuche") ? 4 : 3;
       this.shop_items = [];
-      for (let i = 0; i < count; i++) {
-        const c = this.drawShopCard();
+      for (let i = 0; i < itemCnt; i++) {
+        const c = this.drawItemCard();
         if (c) this.shop_items.push({ card: c, discount_half: false, sold: false });
       }
-      this.log(`🏪 ${p.name} 打开了商店${isBranch ? "（分店）" : ""}，展示 ${this.shop_items.length} 件商品。`, "shop");
+      const ab = this.drawAbilityCard();
+      if (ab) this.shop_items.push({ card: ab, discount_half: false, sold: false });
+      this.log(`🏪 ${p.name} 打开了随机商店${isBranch ? "（分店）" : ""}，展示 ${itemCnt} 张道具 + 1 张能力。`, "shop");
+      this.bump();
+    }
+
+    _refreshBasicShopItems(p) {
+      this.shop_items = BASIC_SHOP_CONFIG.map((cfg) => {
+        const c = DB.makeInstance(cfg.id);
+        const boughtN = p.basic_bought_counts[cfg.id] || 0;
+        c.cost = cfg.base + boughtN * cfg.step;
+        return {
+          card: c,
+          discount_half: false,
+          sold: p.basic_bought_total >= 3,
+          basic_id: cfg.id,
+          base_price: cfg.base,
+          step_price: cfg.step,
+          bought_this_turn: boughtN,
+        };
+      });
+    }
+
+    _openBasicShop(p, returnPhase = "action", isBranch = false) {
+      this.phase = "shop";
+      this.shop_type = "basic";
+      this.shop_return_phase = returnPhase;
+      p.basic_bought_total = 0;
+      this._refreshBasicShopItems(p);
+      this.log(`🧰 ${p.name} 打开了基础商店${isBranch ? "（分店）" : ""}（每次最多买 3 张，同名本回合递增加价）。`, "shop");
       this.bump();
     }
 
     getShopItemPrice(p, entry) {
+      if (this.shop_type === "basic") return entry.card.cost || 0;
       let base = entry.card.cost || 0;
       if (entry.discount_half) base = Math.ceil(base / 2);
       if (p.hasAbility("ability_huiyuanka") && p.shop_bought_count === 1) base = Math.max(0, base - 2);
@@ -1228,14 +1579,38 @@
     }
 
     actionPrepareShop(pid) {
-      if (this.phase !== "prepare" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法打开商店" };
+      if (this.phase !== "prepare" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法打开随机商店" };
       this._openShop(this.currentPlayer, "action");
+      return { ok: true };
+    }
+
+    actionPrepareBasicShop(pid) {
+      if (this.phase !== "prepare" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法打开基础商店" };
+      this._openBasicShop(this.currentPlayer, "action");
       return { ok: true };
     }
 
     actionShopBuy(pid, cardUid) {
       if (this.phase !== "shop" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法购买" };
       const p = this.currentPlayer;
+      if (this.shop_type === "basic") {
+        if (p.basic_bought_total >= 3) return { ok: false, error: "本次基础商店已达购买上限（最多 3 张）" };
+        const entry = this.shop_items.find((e) => e.card.uid === cardUid || e.basic_id === cardUid);
+        if (!entry) return { ok: false, error: "基础商品不存在" };
+        const price = this.getShopItemPrice(p, entry);
+        if (p.coins < price) return { ok: false, error: `金币不足（需要 ${price} 金币）` };
+        p.coins -= price;
+        const cid = entry.basic_id;
+        p.basic_bought_counts[cid] = (p.basic_bought_counts[cid] || 0) + 1;
+        p.basic_bought_total += 1;
+        const bought = DB.makeInstance(cid);
+        this.log(`🧰 ${p.name} 在基础商店花费 ${price} 金币购买了【${bought.name}】（${p.basic_bought_total}/3）！`, "shop");
+        this.giveCardToHand(p.id, bought, "基础商店");
+        this._refreshBasicShopItems(p);
+        this.bump();
+        return { ok: true };
+      }
+
       const entry = this.shop_items.find((e) => e.card.uid === cardUid && !e.sold);
       if (!entry) return { ok: false, error: "商品不存在或已售罄" };
       const price = this.getShopItemPrice(p, entry);
@@ -1244,32 +1619,36 @@
       entry.sold = true;
       p.shop_bought_count += 1;
       this.log(`🛍️ ${p.name} 花费 ${price} 金币购买了【${entry.card.name}】！`, "shop");
-      this.giveCardToHand(p.id, entry.card, "商店购买");
+      this.giveCardToHand(p.id, entry.card, "随机商店");
       this.bump();
       return { ok: true };
     }
 
     actionShopRefresh(pid) {
-      if (this.phase !== "shop" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法刷新" };
+      if (this.phase !== "shop" || this.shop_type !== "random" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法刷新" };
       const p = this.currentPlayer;
       if (!p.hasAbility("ability_shuaxin") || p.used_refresh_this_turn || p.coins < 2) return { ok: false, error: "无法发动刷新" };
       p.coins -= 2;
       p.used_refresh_this_turn = true;
-      this.shop_items.forEach((e) => { if (!e.sold) this.discard_pile.push(e.card); });
-      const count = p.hasAbility("ability_gouwuche") ? 4 : 3;
+      this.shop_items.forEach((e) => { if (!e.sold) this.discardCard(e.card); });
+      const itemCnt = p.hasAbility("ability_gouwuche") ? 4 : 3;
       this.shop_items = [];
-      for (let i = 0; i < count; i++) {
-        const c = this.drawShopCard();
+      for (let i = 0; i < itemCnt; i++) {
+        const c = this.drawItemCard();
         if (c) this.shop_items.push({ card: c, discount_half: false, sold: false });
       }
-      this.log(`🔄 ${p.name} 发动【刷新】花费 2 金币重抽商店！`, "shop");
+      const ab = this.drawAbilityCard();
+      if (ab) this.shop_items.push({ card: ab, discount_half: false, sold: false });
+      this.log(`🔄 ${p.name} 发动【刷新】花费 2 金币重抽随机商店！`, "shop");
       this.bump();
       return { ok: true };
     }
 
     actionShopClose(pid) {
       if (this.phase !== "shop" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "当前无法离开商店" };
-      this.shop_items.forEach((e) => { if (!e.sold) this.discard_pile.push(e.card); });
+      if (this.shop_type === "random") {
+        this.shop_items.forEach((e) => { if (!e.sold) this.discardCard(e.card); });
+      }
       this.shop_items = [];
       if (this.shop_return_phase === "prepare") this.phase = "prepare";
       else this._enterActionPhase();
@@ -1314,28 +1693,55 @@
       this.endTurn();
     }
 
+    actionCorpseWhip(pid, targetPid) {
+      if (this.game_mode !== "ffa") return { ok: false, error: "鞭尸仅在大乱斗模式可用" };
+      if (this.phase !== "action" || this.currentPlayer.id !== pid || this.pending) return { ok: false, error: "仅可在行动阶段鞭尸" };
+      const p = this.currentPlayer;
+      if (p.used_corpse_whip_this_turn) return { ok: false, error: "本回合已进行过鞭尸" };
+      const target = this.getPlayer(targetPid);
+      if (!target || target.alive) return { ok: false, error: "只能对已阵亡的玩家鞭尸" };
+      const dmgCards = p.hand.filter((c) => DB.isDamageItem(c));
+      if (!dmgCards.length) return { ok: false, error: "手牌中没有带伤害的牌用于鞭尸" };
+      this._askDiscardCards(p, dmgCards, 1, 1, `【鞭尸】选择 1 张带伤害的牌弃置，压制幽灵【${target.name}】2 回合（不计入出牌次数）`, (d) => {
+        if (d.length) {
+          p.used_corpse_whip_this_turn = true;
+          target.ghost_silenced_turns = 2;
+          this.log(`🪦 ${p.name} 弃置【${d[0].name}】对【${target.name}】进行了鞭尸！${target.name} 接下来 2 个幽灵回合无法攻击！`, "play");
+        }
+      });
+      return { ok: true };
+    }
+
     endTurn() {
       if (this.checkGameOver()) return;
       const p = this.currentPlayer;
-      if (p.alive) {
-        if (!p.played_any_card_this_turn && p.hasAbility("ability_guijia")) this.gainArmor(p.id, 1, "龟甲");
-        if (p.debt_ready_this_turn > 0) {
-          const debts = p.debt_ready_this_turn;
-          p.debt_ready_this_turn = 0;
-          for (let i = 0; i < debts; i++) {
-            if (p.coins >= 4) this.loseCoins(p.id, 4, "偿还借贷");
-            else {
-              this.log(`🏦 ${p.name} 金币不足 4，无力偿还【借贷】，受到 1 点伤害！`, "damage");
-              this.dealDamage(null, p.id, 1, "借贷违约");
-              if (!p.alive || this.phase === "game_over") return;
+      const finishAfterDiscard = () => {
+        if (this.checkGameOver()) return;
+        if (p.alive) {
+          if (!p.played_any_card_this_turn && p.hasAbility("ability_guijia")) this.gainArmor(p.id, 1, "龟甲");
+          if (p.debt_ready_this_turn > 0) {
+            const debts = p.debt_ready_this_turn;
+            p.debt_ready_this_turn = 0;
+            for (let i = 0; i < debts; i++) {
+              if (p.coins >= 4) this.loseCoins(p.id, 4, "偿还借贷");
+              else {
+                this.log(`🏦 ${p.name} 金币不足 4，无力偿还【借贷】，受到 1 点伤害！`, "damage");
+                this.dealDamage(null, p.id, 1, "借贷违约");
+                if (!p.alive || this.phase === "game_over") return;
+              }
             }
           }
+          p.lost_hp_since_last_turn = false;
         }
-        p.lost_hp_since_last_turn = false;
+        if (this.checkGameOver()) return;
+        this._advanceToNextPlayer();
+      };
+
+      if (p.alive && p.hand.length > 5) {
+        this._checkHandOverflow(p.id, finishAfterDiscard);
+        return;
       }
-      if (this.checkGameOver()) return;
-      this.current_idx = (this.current_idx + 1) % this.players.length;
-      this.startTurn();
+      finishAfterDiscard();
     }
 
     actionUseActiveAbility(pid, key) {
@@ -1365,16 +1771,38 @@
     }
 
     // ---------------- 出牌管线 ----------------
+    _isCardFreeNow(p, card, effective = null) {
+      const eff = effective || card;
+      if (eff.category === "ability") return true;
+      if (this.phase === "shop") return true;
+      if (FREE_ACTION_ITEM_IDS.has(eff.id)) return true;
+      if (eff.id === "item_bengdai" && !p.used_free_bandage_this_turn) return true;
+      if (eff.id === "item_xiaodao" && p.free_xiaodao_remaining > 0) return true;
+      if (p.free_card_uids.has(card.uid)) return true;
+      return false;
+    }
+
     canPlayCard(p, card) {
       if (p.blocked_card_uids.has(card.uid)) return [false, "此牌本回合被【不准】禁止打出"];
       const cid = card.id;
-      if (this.phase === "shop") return SHOP_PHASE_ITEM_IDS.has(cid) ? [true, ""] : [false, "商店阶段仅可打出借贷或折扣券"];
+      if (this.phase === "shop") {
+        if (cid === "item_jiedai") return [true, ""];
+        if (cid === "item_zhekouquan") return this.shop_type === "random" ? [true, ""] : [false, "折扣券仅可在随机商店使用"];
+        return [false, "商店阶段仅可打出借贷或折扣券"];
+      }
       if (this.phase !== "action") return [false, "仅可在行动阶段出牌"];
-      if (card.category === "ability") return (p.max_abilities > 0 || p.alien_mod) ? [true, ""] : [false, "能力上限为 0"];
+      if (card.category === "ability") {
+        const canEq = p.max_abilities > 0 && !p.hasAbility(cid);
+        if (!canEq && !p.alien_mod) return [false, p.hasAbility(cid) ? "不能同时生效两张同名能力牌" : "能力上限为 0"];
+        return [true, ""];
+      }
       if (REACTION_ONLY_ITEM_IDS.has(cid) || SHOP_PHASE_ITEM_IDS.has(cid)) return [false, "当前时机不可打出"];
-      if (cid === "item_dianju" && p.hand.length < 5) return [false, "【电锯】需要手牌为满（5张）"];
+      if (cid === "item_dianju") {
+        const nonBasic = p.hand.filter((c) => c.uid !== card.uid && DB.isNonBasicItem(c));
+        if (nonBasic.length < 3) return [false, "【电锯】需要至少 3 张其他非基础道具牌用于弃置"];
+      }
       if (["item_mofangzhe", "item_yinshuaji", "item_jiqvshengming"].includes(cid) && p.hand.length < 2) return [false, "需要至少 1 张其他手牌"];
-      const isFree = FREE_ACTION_ITEM_IDS.has(cid) || (cid === "item_xiaodao" && p.free_xiaodao_this_turn) || p.free_card_uids.has(card.uid);
+      const isFree = this._isCardFreeNow(p, card);
       if (!isFree && p.item_plays_used >= p.item_plays_limit) return [false, "本阶段出牌次数已用尽"];
       return [true, ""];
     }
@@ -1409,10 +1837,10 @@
       }
 
       if (p.alien_mod && card.category === "ability" && !mimic) {
-        const items = p.hand.filter((c) => c.category === "item" && !REACTION_ONLY_ITEM_IDS.has(c.id) && !SHOP_PHASE_ITEM_IDS.has(c.id));
+        const items = p.hand.filter((c) => DB.isPlayableNonAbility(c) && !REACTION_ONLY_ITEM_IDS.has(c.id) && !SHOP_PHASE_ITEM_IDS.has(c.id));
         if (items.length) {
           const opts = [];
-          if (p.max_abilities > 0) opts.push({ value: "equip", label: `正常装备能力牌【${card.name}】` });
+          if (p.max_abilities > 0 && !p.hasAbility(card.id)) opts.push({ value: "equip", label: `正常装备能力牌【${card.name}】` });
           items.forEach((it) => opts.push({ value: it.uid, label: `👽 外星人改造：视为【${it.name}】打出` }));
           this.pushPending({
             type: "choose_option",
@@ -1436,29 +1864,47 @@
     _commitPlayCard(p, card, mimic) {
       const doubleEffect = p.hasAbility("ability_13dian") && p.handTotalCost() === 13;
       const eff = mimic || card;
-      const effIsItem = eff.category === "item";
-      const isFree = !effIsItem || this.phase === "shop" || FREE_ACTION_ITEM_IDS.has(eff.id) || (eff.id === "item_xiaodao" && p.free_xiaodao_this_turn) || p.free_card_uids.has(card.uid);
+      const effIsNonAbility = DB.isPlayableNonAbility(eff);
+      let usedPlaySlot = false, usedFreeBandage = false, usedFreeXiaodao = false;
+      const prevPlayedAny = p.played_any_card_this_turn;
+
+      if (effIsNonAbility && this.phase !== "shop") {
+        if (FREE_ACTION_ITEM_IDS.has(eff.id) || p.free_card_uids.has(card.uid)) {
+          /* free */
+        } else if (eff.id === "item_bengdai" && !p.used_free_bandage_this_turn) {
+          p.used_free_bandage_this_turn = true;
+          usedFreeBandage = true;
+        } else if (eff.id === "item_xiaodao" && p.free_xiaodao_remaining > 0) {
+          p.free_xiaodao_remaining -= 1;
+          usedFreeXiaodao = true;
+        } else {
+          p.item_plays_used += 1;
+          usedPlaySlot = true;
+        }
+      }
 
       const ci = p.hand.indexOf(card);
       if (ci >= 0) p.hand.splice(ci, 1);
       p.played_any_card_this_turn = true;
-      if (effIsItem && !isFree) p.item_plays_used += 1;
 
       this.log(mimic ? `🃏 ${p.name} 打出【${card.name}】（视为【${mimic.name}】）！` : `🃏 ${p.name} 打出【${card.name}】！`, "play");
       if (doubleEffect) this.log(`✨ ${p.name} 手牌总价值恰好为 13，触发【13点】——此牌生效两次！`, "event");
 
-      const counters = this.otherAlivePlayers(p.id).filter((op) =>
+      const counters = this.enemyAlivePlayers(p.id).filter((op) =>
         op.hand.some((c) => c.id === "item_buzhun" && !op.blocked_card_uids.has(c.uid))
       );
 
       const resolveNotCountered = () => {
-        if (!effIsItem) {
+        if (!effIsNonAbility) {
           this._equipAbility(p, card);
           this._offerMemoryReturn(p, card);
         } else {
-          this.discard_pile.push(card);
+          this.discardCard(card);
           this._resolveItemEffect(p, card, eff, doubleEffect ? 2 : 1);
           this._triggerAfterItemPlayed(p, card, eff, false);
+        }
+        if (["prepare", "shop", "action"].includes(this.phase) && !this.pending && !this.currentPlayer.alive) {
+          this._advanceToNextPlayer();
         }
       };
 
@@ -1483,10 +1929,14 @@
           if (res.choice === "counter") {
             const bi = op.hand.indexOf(bz);
             if (bi >= 0) op.hand.splice(bi, 1);
-            this.discard_pile.push(bz);
+            this.discardCard(bz);
+            if (usedPlaySlot) p.item_plays_used = Math.max(0, p.item_plays_used - 1);
+            if (usedFreeBandage) p.used_free_bandage_this_turn = false;
+            if (usedFreeXiaodao) p.free_xiaodao_remaining += 1;
+            p.played_any_card_this_turn = prevPlayedAny;
             p.hand.push(card);
             p.blocked_card_uids.add(card.uid);
-            this.log(`🚫 ${op.name} 打出【不准】！取消了 ${p.name} 的【${card.name}】并将其退回手牌。`, "play");
+            this.log(`🚫 ${op.name} 打出【不准】！取消了 ${p.name} 的【${card.name}】并将其退回手牌（不计入出牌次数，本回合无法再次打出）。`, "play");
             this._triggerAfterItemPlayed(op, bz, null, true);
           } else {
             askCounter(idx + 1);
@@ -1498,7 +1948,8 @@
     }
 
     _equipAbility(p, card) {
-      if (p.max_abilities <= 0) { this.discard_pile.push(card); return; }
+      if (p.hasAbility(card.id)) { this.discardCard(card); return; }
+      if (p.max_abilities <= 0) { this.discardCard(card); return; }
       if (p.abilities.length < p.max_abilities) {
         p.abilities.push(card);
         this.log(`🌟 ${p.name} 装备了能力牌【${card.name}】！`, "play");
@@ -1513,10 +1964,10 @@
           const idx = p.abilities.findIndex((a) => a.uid === res.choice);
           if (idx >= 0) {
             const old = p.abilities.splice(idx, 1)[0];
-            this.discard_pile.push(old);
+            this.discardCard(old);
             p.abilities.push(card);
             this.log(`🌟 ${p.name} 用【${card.name}】替换了旧能力【${old.name}】！`, "play");
-          } else this.discard_pile.push(card);
+          } else this.discardCard(card);
         });
       }
     }
@@ -1524,7 +1975,7 @@
     _triggerAfterItemPlayed(p, realCard, effective, fromReaction) {
       const eff = effective || realCard;
       if (p.alive && p.hasAbility("ability_fanli")) this.gainCoins(p.id, 1, "返利");
-      this.otherAlivePlayers(p.id).forEach((op) => {
+      this.enemyAlivePlayers(p.id).forEach((op) => {
         if (op.hasAbility("ability_peng") && op.hand.some((c) => c.id === eff.id)) {
           const copy = DB.makeInstance(eff.id);
           this.log(`🀄 ${op.name} 触发【碰！】，获得一张【${eff.name}】！`, "event");
@@ -1537,7 +1988,9 @@
     _offerMemoryReturn(p, card) {
       if (!p.alive || !p.hasAbility("ability_huiyi")) return;
       const cost = (card.cost || 0) + 2;
-      if (p.coins < cost || !this.discard_pile.includes(card)) return;
+      const isBasic = DB.isBasicCard(card);
+      const inDisc = this.item_discard.includes(card) || this.ability_discard.includes(card);
+      if (p.coins < cost || (!isBasic && !inDisc)) return;
       this.pushPending({
         type: "choose_option",
         player_id: p.id,
@@ -1548,12 +2001,16 @@
           { value: "no", label: "不用了" },
         ],
       }, (res) => {
-        const idx = this.discard_pile.indexOf(card);
-        if (res.choice === "yes" && p.coins >= cost && idx >= 0) {
-          p.coins -= cost;
-          this.discard_pile.splice(idx, 1);
-          this.log(`💭 ${p.name} 发动【回忆】花费 ${cost} 金币，将【${card.name}】收回手牌！`, "play");
-          this.giveCardToHand(p.id, card, "回忆");
+        if (res.choice === "yes" && p.coins >= cost) {
+          if (isBasic) {
+            p.coins -= cost;
+            this.log(`💭 ${p.name} 发动【回忆】花费 ${cost} 金币，将【${card.name}】收回手牌！`, "play");
+            this.giveCardToHand(p.id, DB.makeInstance(card.id), "回忆");
+          } else if (this.removeFromDiscard(card)) {
+            p.coins -= cost;
+            this.log(`💭 ${p.name} 发动【回忆】花费 ${cost} 金币，将【${card.name}】收回手牌！`, "play");
+            this.giveCardToHand(p.id, card, "回忆");
+          }
         }
       });
     }
@@ -1568,15 +2025,15 @@
           type: "choose_option",
           player_id: p.id,
           title: "🪓 发动【巨武器大师】？",
-          description: `你打出了伤害牌【${card.name}】。掷骰 1-3 伤害翻倍，4-6 此牌无效：`,
+          description: `你打出了伤害牌【${card.name}】。掷骰 4-6 伤害翻倍，1-3 此牌无效：`,
           options: [
-            { value: "roll", label: "掷骰赌翻倍！" },
+            { value: "roll", label: "掷骰赌翻倍（4-6翻倍 / 1-3无效）" },
             { value: "normal", label: "稳定打出（不掷骰）" },
           ],
         }, (res) => {
           if (res.choice === "roll") {
             this.requestDice(p.id, "巨武器大师", (v) => {
-              if (v <= 3) { this.log(`🪓 【巨武器大师】掷出 ${v} 点，伤害翻倍！`, "damage"); runTimes(times, 2); }
+              if (v >= 4) { this.log(`🪓 【巨武器大师】掷出 ${v} 点，伤害翻倍！`, "damage"); runTimes(times, 2); }
               else this.log(`🪓 【巨武器大师】掷出 ${v} 点，此牌无效！`, "dice");
             });
           } else runTimes(times, 1);
@@ -1587,7 +2044,7 @@
     }
 
     _askSingleTarget(p, title, cb) {
-      const targets = this.otherAlivePlayers(p.id);
+      const targets = this.enemyAlivePlayers(p.id);
       if (!targets.length) { cb(null); return; }
       if (targets.length === 1) { cb(targets[0].id); return; }
       this.pushPending({
@@ -1657,10 +2114,14 @@
       } else if (cid === "item_zhadan") {
         this._hitList(p.id, this.alivePlayers().map((pl) => pl.id), 1 * mult, "炸弹", done);
       } else if (cid === "item_dianju") {
-        p.hand.forEach((c) => this.discard_pile.push(c));
-        p.hand = [];
-        this.log(`🪚 ${p.name} 弃置所有手牌启动【电锯】！`, "damage");
-        this._askSingleTarget(p, "电锯：选择目标造成 4 点伤害", (t) => t ? this.dealDamage(p.id, t, 4 * mult, "电锯", false, true, done) : done());
+        const eligible = p.hand.filter((c) => DB.isNonBasicItem(c));
+        if (eligible.length < 3) { this.log(`🪚 ${p.name} 非基础道具不足 3 张，【电锯】未能发动。`); done(); return; }
+        this._askDiscardCards(p, eligible, 3, eligible.length, "【电锯】选择至少 3 张非基础道具牌弃置（弃 3 打 3，每多弃 1 张 +1 伤）", (disc) => {
+          if (disc.length < 3) { done(); return; }
+          const total = disc.length * mult;
+          this.log(`🪚 ${p.name} 弃置 ${disc.length} 张道具牌启动【电锯】，即将造成 ${total} 点伤害！`, "damage");
+          this._askSingleTarget(p, `电锯：选择目标造成 ${total} 点伤害`, (t) => t ? this.dealDamage(p.id, t, total, "电锯", false, true, done) : done());
+        });
       } else if (cid === "item_guanxing") { p.stargaze_next = true; this.log(`🔭 ${p.name} 启动【观星】，下次摸事件牌将 3 选 1！`); done(); }
       else if (cid === "item_dubo") { this.requestDice(p.id, "读博", (v) => { this.gainCoins(p.id, v, "读博"); done(); }); }
       else if (cid === "item_modaoshi") { p.sharp_bonus += 1; this.log(`🔪 ${p.name} 使用【磨刀石】，下一次造成伤害 +1！`); done(); }
@@ -1680,12 +2141,12 @@
           this.dealDamage(p.id, t, 1 * mult, "刺剑(第1击)", false, true, () => this.dealDamage(p.id, t, 1 * mult, "刺剑(第2击)", false, true, done));
         });
       } else if (cid === "item_kuojian") {
-        const others = this.otherAlivePlayers(p.id);
+        const others = this.enemyAlivePlayers(p.id);
         if (others.length <= 2) this._hitList(p.id, others.map((o) => o.id), 1 * mult, "阔剑", done);
         else this._askMultiTargets(p, others, 2, "阔剑：选择 2 名目标", (tids) => this._hitList(p.id, tids, 1 * mult, "阔剑", done));
       } else if (cid === "item_jujian") {
         this.requestDice(p.id, "巨剑", (v) => {
-          const others = this.otherAlivePlayers(p.id);
+          const others = this.enemyAlivePlayers(p.id);
           const actual = Math.min(Math.ceil(v / 2), others.length);
           this.log(`🗡️ 【巨剑】掷出 ${v} 点，可对 ${actual} 名目标造成 ${1 * mult} 点伤害！`);
           if (actual >= others.length) this._hitList(p.id, others.map((o) => o.id), 1 * mult, "巨剑", done);
@@ -1828,23 +2289,21 @@
               this.log(`🔄 ${pl.name} 将 1 张手牌交给了 ${nxt.name}。`);
             }
           });
-          order.forEach((pl) => this._checkHandOverflow(pl.id));
           done();
         }, true);
       } else if (cid === "item_xipai") {
         const discarded = p.hand.splice(0);
         const maxCost = Math.max(card.cost || 0, ...discarded.map((c) => c.cost || 0));
-        discarded.forEach((c) => this.discard_pile.push(c));
+        discarded.forEach((c) => this.discardCard(c));
         const drawCnt = discarded.length + 1;
         let kept = 0;
         for (let i = 0; i < drawCnt; i++) {
           const nc = this.drawShopCard();
           if (!nc) break;
-          if ((nc.cost || 0) > maxCost) { this.discard_pile.push(nc); this.log(`🔀 【洗牌】摸到【${nc.name}】（${nc.cost}金 > 上限${maxCost}），自动弃置。`); }
+          if ((nc.cost || 0) > maxCost) { this.discardCard(nc); this.log(`🔀 【洗牌】摸到【${nc.name}】（${nc.cost}金 > 上限${maxCost}），自动弃置。`); }
           else { p.hand.push(nc); kept++; }
         }
         this.log(`🔀 ${p.name} 【洗牌】重摸 ${drawCnt} 张，保留了 ${kept} 张！`);
-        this._checkHandOverflow(p.id);
         done();
       } else if (cid === "item_yinshuaji") {
         if (!p.hand.length) { done(); return; }
@@ -1861,11 +2320,13 @@
           const tc = p.hand.find((c) => c.uid === uid);
           if (!tc) { done(); return; }
           let found = null;
-          let idx = this.discard_pile.findIndex((c) => c.id === tc.id);
-          if (idx >= 0) found = this.discard_pile.splice(idx, 1)[0];
-          else {
-            idx = this.shop_deck.findIndex((c) => c.id === tc.id);
-            if (idx >= 0) found = this.shop_deck.splice(idx, 1)[0];
+          if (DB.isBasicCard(tc)) {
+            found = DB.makeInstance(tc.id);
+          } else {
+            for (const pool of [this.item_discard, this.ability_discard, this.item_deck, this.ability_deck]) {
+              const idx = pool.findIndex((c) => c.id === tc.id);
+              if (idx >= 0) { found = pool.splice(idx, 1)[0]; break; }
+            }
           }
           if (found) this.giveCardToHand(p.id, found, "印刷机复制");
           else this.gainCoins(p.id, tc.cost || 0, "印刷机折现");
@@ -1873,8 +2334,9 @@
         }, true);
       } else if (cid === "item_suxingniantu") {
         const poolMap = {};
-        this.discard_pile.forEach((c) => { if ((c.cost || 0) <= 4 && !poolMap[c.id]) poolMap[c.id] = ["discard", c]; });
-        this.shop_deck.forEach((c) => { if ((c.cost || 0) <= 4 && !poolMap[c.id]) poolMap[c.id] = ["shop", c]; });
+        for (const pool of [this.item_discard, this.ability_discard, this.item_deck, this.ability_deck]) {
+          pool.forEach((c) => { if ((c.cost || 0) <= 4 && !poolMap[c.id]) poolMap[c.id] = [pool, c]; });
+        }
         const keys = Object.keys(poolMap);
         if (!keys.length) { this.log("【塑性粘土】牌堆中没有价格 ≤ 4 的牌。"); done(); return; }
         const opts = keys.map((k) => {
@@ -1890,7 +2352,7 @@
         }, (res) => {
           const entry = poolMap[res.choice];
           if (entry) {
-            const list = entry[0] === "discard" ? this.discard_pile : this.shop_deck;
+            const list = entry[0];
             const idx = list.indexOf(entry[1]);
             if (idx >= 0) this.giveCardToHand(p.id, list.splice(idx, 1)[0], "塑性粘土");
           }
@@ -1903,13 +2365,13 @@
           title: "⏱️ 幻世 [The World！]",
           description: "选择一项时间暂停效果：",
           options: [
-            { value: "knives", label: "本回合所有【小刀】不计入出牌次数" },
+            { value: "knives", label: "本回合最多 3 张【小刀】不计入出牌次数" },
             { value: "two_cards", label: "选择 2 张手牌使其本回合不计入出牌次数", disabled: !p.hand.length },
           ],
         }, (res) => {
           if (res.choice === "knives") {
-            p.free_xiaodao_this_turn = true;
-            this.log(`⏱️ 【幻世】${p.name} 本回合所有【小刀】不计入出牌次数！`, "play");
+            p.free_xiaodao_remaining = 3;
+            this.log(`⏱️ 【幻世】${p.name} 本回合最多 3 张【小刀】不计入出牌次数！`, "play");
             done();
           } else if (p.hand.length) {
             this.pushPending({
@@ -1930,8 +2392,9 @@
         const opts = [];
         this.alivePlayers().forEach((pl) => {
           if (!pl.abilities.length) return;
+          const isEnemy = pl.id !== p.id && (this.game_mode !== "2v2" || pl.team !== p.team);
           const suicong = pl.abilities.filter((a) => a.id === "ability_suicong");
-          const cands = (pl.id !== p.id && suicong.length) ? suicong : pl.abilities;
+          const cands = (isEnemy && suicong.length) ? suicong : pl.abilities;
           cands.forEach((a) => opts.push({ value: `${pl.id}:${a.uid}`, label: `${pl.name} 的【${a.name}】(${a.effect})` }));
         });
         if (!opts.length) { this.log("❌ 【取消】场上没有任何已生效的能力牌。"); done(); return; }
@@ -1948,7 +2411,7 @@
             const idx = tp.abilities.findIndex((a) => a.uid === auid);
             if (idx >= 0) {
               const rem = tp.abilities.splice(idx, 1)[0];
-              this.discard_pile.push(rem);
+              this.discardCard(rem);
               this.log(`❌ ${p.name} 使用【取消】，移除了 ${tp.name} 的能力牌【${rem.name}】！`, "play");
             }
           }
@@ -1979,13 +2442,21 @@
       }
       return {
         version: this.version,
+        game_mode: this.game_mode,
         turn_number: this.turn_number,
         current_player_id: p.id,
         phase: this.phase,
+        shop_type: this.shop_type,
         winner_id: this.winner_id,
-        shop_deck_count: this.shop_deck.length,
+        winner_team: this.winner_team,
+        team_revived: deepClone(this.team_revived),
+        item_deck_count: this.item_deck.length,
+        ability_deck_count: this.ability_deck.length,
+        shop_deck_count: this.item_deck.length + this.ability_deck.length,
         event_deck_count: this.event_deck.length,
-        discard_count: this.discard_pile.length,
+        discard_count: this.item_discard.length + this.ability_discard.length,
+        basic_bought_total: p.basic_bought_total,
+        basic_bought_limit: 3,
         current_event: deepClone(this.current_event),
         shop_items: shopView,
         last_dice: deepClone(this.last_dice),
@@ -1996,7 +2467,7 @@
     }
   }
 
-  // ---------------- 智能 AI ----------------
+  // ---------------- 智能 AI (V2) ----------------
   class SmartAI {
     stepOnce(eng) {
       if (eng.phase === "game_over") return false;
@@ -2017,24 +2488,46 @@
       const p = eng.currentPlayer;
       if (!p.is_ai || !p.alive) return false;
       if (eng.phase === "prepare") {
+        const needBasic = (p.hp <= 3 && p.coins >= 3) || (p.armor === 0 && p.hand.length <= 2 && p.coins >= 3 && p.coins <= 5);
+        if (needBasic && p.hand.length < 5 && Math.random() < 0.45) { eng.actionPrepareBasicShop(p.id); return true; }
         if (p.coins >= 4 && p.hand.length < 5) eng.actionPrepareShop(p.id);
+        else if (p.coins >= 2 && p.hand.length < 3) eng.actionPrepareBasicShop(p.id);
         else eng.actionPrepareEarn(p.id);
         return true;
       }
       if (eng.phase === "shop") {
-        for (const c of p.hand.slice()) {
-          if (c.id === "item_zhekouquan" && eng.shop_items.some((e) => !e.sold && e.card.cost >= 4)) {
-            if (eng.canPlayCard(p, c)[0]) { eng.actionPlayCard(p.id, c.uid); return true; }
+        if (eng.shop_type === "random") {
+          for (const c of p.hand.slice()) {
+            if (c.id === "item_zhekouquan" && eng.shop_items.some((e) => !e.sold && e.card.cost >= 4)) {
+              if (eng.canPlayCard(p, c)[0]) { eng.actionPlayCard(p.id, c.uid); return true; }
+            }
           }
+        }
+        if (eng.shop_type === "basic") {
+          if (p.basic_bought_total >= 3 || p.hand.length >= 5) { eng.actionShopClose(p.id); return true; }
+          let best = null, bestScore = -1;
+          eng.shop_items.forEach((e) => {
+            if (e.sold) return;
+            const price = eng.getShopItemPrice(p, e);
+            if (p.coins < price) return;
+            let sc = 3.2 - price * 0.22;
+            if (e.card.id === "item_bengdai") sc += p.hp <= 4 ? 2.8 : -0.5;
+            if (e.card.id === "item_hujia") sc += p.armor < p.max_armor ? 2.0 : -0.5;
+            if (e.card.id === "item_xiaodao") sc += 2.0;
+            if (sc > bestScore) { bestScore = sc; best = e; }
+          });
+          if (best && bestScore >= 2.1) eng.actionShopBuy(p.id, best.card.uid);
+          else eng.actionShopClose(p.id);
+          return true;
         }
         let best = null, bestScore = -1;
         eng.shop_items.forEach((e) => {
           if (e.sold) return;
+          if (e.card.category === "ability" && p.hasAbility(e.card.id)) return;
           const price = eng.getShopItemPrice(p, e);
-          if (p.coins < price || p.hand.length >= 5) return;
-          let sc = 3.0 - price * 0.15;
-          if (e.card.category === "ability" && p.abilities.length < p.max_abilities) sc += 2.2;
-          if (e.card.id === "item_bengdai" && p.hp <= 4) sc += 2.5;
+          if (p.coins < price || p.hand.length >= 6) return;
+          let sc = 3.2 - price * 0.2;
+          if (e.card.category === "ability" && p.abilities.length < p.max_abilities) sc += 2.3;
           if (["item_hujia", "item_yuandun"].includes(e.card.id) && p.armor < p.max_armor) sc += 1.8;
           if (DB.isDamageItem(e.card)) sc += 2.0;
           if (sc > bestScore) { bestScore = sc; best = e; }
@@ -2046,27 +2539,36 @@
       if (eng.phase === "action") {
         if (p.abilities.length < p.max_abilities) {
           for (const c of p.hand.slice()) {
-            if (c.category === "ability" && eng.canPlayCard(p, c)[0]) { eng.actionPlayCard(p.id, c.uid); return true; }
+            if (c.category === "ability" && !p.hasAbility(c.id) && eng.canPlayCard(p, c)[0]) { eng.actionPlayCard(p.id, c.uid); return true; }
           }
         }
         for (const c of p.hand.slice()) {
-          if (c.category === "item" && FREE_ACTION_ITEM_IDS.has(c.id)) {
+          if (DB.isPlayableNonAbility(c) && eng._isCardFreeNow(p, c)) {
             if (c.id === "item_bengdai" && p.hp >= p.max_hp) continue;
             if (c.id === "item_shafang" && p.armor >= p.max_armor) continue;
             if (c.id === "item_neihejiasu") continue;
             if (eng.canPlayCard(p, c)[0]) { eng.actionPlayCard(p.id, c.uid); return true; }
           }
         }
+        if (eng.game_mode === "ffa" && !p.used_corpse_whip_this_turn) {
+          const ghosts = eng.deadPlayers().filter((g) => g.ghost_silenced_turns === 0);
+          const knives = p.hand.filter((c) => c.id === "item_xiaodao");
+          if (ghosts.length && knives.length >= 2 && p.hp <= 4) {
+            if (eng.actionCorpseWhip(p.id, ghosts[0].id).ok) return true;
+          }
+        }
         let bestCard = null, bestVal = 0;
         for (const c of p.hand.slice()) {
-          if (c.category !== "item" || !eng.canPlayCard(p, c)[0]) continue;
+          if (!DB.isPlayableNonAbility(c) || !eng.canPlayCard(p, c)[0]) continue;
           let val = 1.5;
-          if (["item_hujia", "item_yuandun"].includes(c.id)) val = p.armor < p.max_armor ? 4.0 : 0;
+          if (c.id === "item_bengdai") val = p.hp < p.max_hp ? 3.8 : 0;
+          else if (["item_hujia", "item_yuandun"].includes(c.id)) val = p.armor < p.max_armor ? 4.0 : 0;
           else if (c.id === "item_linshishengming") val = p.hp <= 2 ? 3.5 : 0;
           else if (c.id === "item_jiqvshengming") val = (p.hp <= 3 && p.hand.length >= 3) ? 3.0 : 0;
           else if (c.id === "item_zhiliaocanjuan") val = p.hp <= 4 ? 3.2 : 0;
           else if (c.id === "item_kexuelao") val = p.coins >= 3 ? 4.2 : 0;
-          else if (c.id === "item_quxiao") val = eng.otherAlivePlayers(p.id).some((o) => o.abilities.length > 0) ? 4.0 : 0;
+          else if (c.id === "item_quxiao") val = eng.enemyAlivePlayers(p.id).some((o) => o.abilities.length > 0) ? 4.0 : 0;
+          else if (c.id === "item_dianju") val = 6.0;
           else if (DB.isDamageItem(c)) val = 5.0 + (c.cost || 0) * 0.2;
           else if (["item_longduan", "item_lebusishu", "item_modaoshi", "item_yanwu", "item_guanxing"].includes(c.id)) val = 3.5;
           if (val > bestVal) { bestVal = val; bestCard = c; }
@@ -2086,13 +2588,18 @@
       }
       if (pend.type === "choose_cards") {
         const cards = pend.cards || [];
-        const minSel = pend.min_select ?? 0, maxSel = pend.max_select ?? 1;
-        if ((pend.title || "").includes("破甲")) {
+        const minSel = pend.min_select ?? 0;
+        const title = pend.title || "";
+        if (title.includes("破甲")) {
           if (cards.length >= 3) {
             const c = cards.slice().sort((a, b) => (a.cost || 0) - (b.cost || 0))[0];
             return { card_uids: [c.uid] };
           }
           return { card_uids: [] };
+        }
+        if (title.includes("电锯")) {
+          const sorted = cards.slice().sort((a, b) => (a.cost || 0) - (b.cost || 0));
+          return { card_uids: sorted.slice(0, Math.max(minSel, 3)).map((c) => c.uid) };
         }
         const sorted = cards.slice().sort((a, b) => (a.cost || 0) - (b.cost || 0));
         const cnt = Math.min(sorted.length, Math.max(minSel, minSel > 0 ? 1 : 0));
@@ -2102,14 +2609,21 @@
       const enabled = opts.filter((o) => !o.disabled);
       if (!enabled.length) return { choice: opts[0] ? opts[0].value : "" };
       const title = pend.title || "";
+      if (title.includes("队友复活")) return { choice: "revive" };
+      if (title.includes("幽灵回合")) return { choice: "roll" };
       if (title.includes("不准")) return { choice: Math.random() < 0.7 ? "counter" : "pass" };
       if (title.includes("语出惊人")) return { choice: Math.random() < 0.35 ? "use" : "pass" };
-      if (title.includes("灌铅骰子")) return { choice: "keep" };
+      if (title.includes("灌铅骰子") || title.includes("巧克力标记")) return { choice: "keep" };
       if (title.includes("巨武器大师")) return { choice: Math.random() < 0.45 ? "roll" : "normal" };
-      if (title.includes("选择") && title.includes("目标")) {
-        const others = eng.otherAlivePlayers(p.id);
+      if (title.includes("取消") && title.includes("能力")) {
+        const enemies = new Set(eng.enemyAlivePlayers(p.id).map((x) => x.id));
+        const eOpt = enabled.find((o) => enemies.has(String(o.value).split(":")[0]));
+        if (eOpt) return { choice: eOpt.value };
+      }
+      if ((title.includes("选择") && title.includes("目标")) || title.includes("幽灵袭击")) {
+        const cands = eng.alivePlayers().filter((x) => x.id !== p.id);
         const scored = enabled
-          .map((o) => { const tp = others.find((x) => x.id === o.value); return tp ? [tp.hp + tp.armor, o.value] : null; })
+          .map((o) => { const tp = cands.find((x) => x.id === o.value); return tp ? [tp.hp + tp.armor, o.value] : null; })
           .filter(Boolean)
           .sort((a, b) => a[0] - b[0]);
         if (scored.length) return { choice: scored[0][1] };

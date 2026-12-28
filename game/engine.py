@@ -4,6 +4,8 @@ from copy import deepcopy
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .cards import (
+    BASIC_ITEM_IDS,
+    BASIC_SHOP_CONFIG,
     DB,
     DAMAGE_ITEM_IDS,
     FREE_ACTION_ITEM_IDS,
@@ -30,17 +32,18 @@ def has_arithmetic_triple(costs: List[int]) -> bool:
 
 
 class Player:
-    def __init__(self, pid: str, name: str, is_ai: bool = False, seat: int = 0):
+    def __init__(self, pid: str, name: str, is_ai: bool = False, seat: int = 0, team: Optional[str] = None):
         self.id = pid
         self.name = name
         self.is_ai = is_ai
         self.seat = seat
+        self.team = team  # None (大乱斗) / "red" / "blue" (2v2)
 
         self.hp = 6
         self.max_hp = 6
         self.armor = 0
         self.max_armor = 2
-        self.coins = 3
+        self.coins = 5
         self.alive = True
 
         self.hand: List[Dict[str, Any]] = []
@@ -48,7 +51,7 @@ class Player:
         self.max_abilities = 2
 
         # 永久特殊效果
-        self.alien_mod = False       # 外星人：手牌中能力牌可视为任意手牌中的道具牌打出
+        self.alien_mod = False       # 外星人：手牌中能力牌可视为任意手牌中的基础/道具牌打出
         self.kuihua_mod = False      # 葵花宝典：每回合一次花2金币出牌上限+1
 
         # 延时/状态效果
@@ -61,13 +64,20 @@ class Player:
         self.skip_action_next = False  # 乐不思蜀：下回合跳过行动阶段
         self.sharp_bonus = 0         # 磨刀石：下次造成伤害+1
         self.lost_hp_since_last_turn = False  # 上次自己回合结束后是否失去过生命（仪式匕首）
+        self.chocolate_tokens = 0    # 巧克力彩蛋：下次掷骰后可令点数 +1 或 -1
+        self.ghost_silenced_turns = 0  # 大乱斗被鞭尸后跳过幽灵回合数
 
         # 回合内计数
         self.skip_action_this_turn = False
         self.action_phases_left = 1
         self.item_plays_used = 0
         self.item_plays_limit = 1
-        self.free_xiaodao_this_turn = False
+        self.free_xiaodao_remaining = 0
+        self.used_free_bandage_this_turn = False
+        self.used_corpse_whip_this_turn = False
+        self.quanshen_used_this_round = False
+        self.basic_bought_counts: Dict[str, int] = {}
+        self.basic_bought_total = 0
         self.free_card_uids: set = set()
         self.blocked_card_uids: set = set()
         self.played_any_card_this_turn = False
@@ -90,6 +100,7 @@ class Player:
             "name": self.name,
             "is_ai": self.is_ai,
             "seat": self.seat,
+            "team": self.team,
             "hp": self.hp,
             "max_hp": self.max_hp,
             "armor": self.armor,
@@ -112,10 +123,17 @@ class Player:
                 "skip_action_this_turn": self.skip_action_this_turn,
                 "sharp_bonus": self.sharp_bonus,
                 "lost_hp_since_last_turn": self.lost_hp_since_last_turn,
+                "chocolate_tokens": self.chocolate_tokens,
+                "ghost_silenced_turns": self.ghost_silenced_turns,
                 "item_plays_used": self.item_plays_used,
                 "item_plays_limit": self.item_plays_limit,
                 "played_any_card_this_turn": self.played_any_card_this_turn,
-                "free_xiaodao_this_turn": self.free_xiaodao_this_turn,
+                "free_xiaodao_this_turn": self.free_xiaodao_remaining > 0,
+                "free_xiaodao_remaining": self.free_xiaodao_remaining,
+                "used_free_bandage_this_turn": self.used_free_bandage_this_turn,
+                "used_corpse_whip_this_turn": self.used_corpse_whip_this_turn,
+                "quanshen_used_this_round": self.quanshen_used_this_round,
+                "basic_bought_total": self.basic_bought_total,
                 "free_card_uids": list(self.free_card_uids),
                 "blocked_card_uids": list(self.blocked_card_uids),
                 "used_refresh_this_turn": self.used_refresh_this_turn,
@@ -128,31 +146,53 @@ class Player:
 
 
 class GameEngine:
-    def __init__(self, players_config: List[Dict[str, Any]]):
+    def __init__(self, players_config: List[Dict[str, Any]], game_mode: str = "ffa"):
+        self.game_mode = "2v2" if (game_mode == "2v2" and len(players_config) == 4) else "ffa"
+
+        ordered_cfg = list(players_config)
+        if self.game_mode == "2v2":
+            # 强制按 红1 -> 蓝1 -> 红2 -> 蓝2 交错落座
+            reds = [p for p in ordered_cfg if p.get("team") == "red"]
+            blues = [p for p in ordered_cfg if p.get("team") == "blue"]
+            if len(reds) == 2 and len(blues) == 2:
+                ordered_cfg = [reds[0], blues[0], reds[1], blues[1]]
+            else:
+                for idx, p in enumerate(ordered_cfg):
+                    p = dict(p)
+                    p["team"] = "red" if idx % 2 == 0 else "blue"
+                    ordered_cfg[idx] = p
+
         self.players: List[Player] = [
             Player(
                 pid=p["id"],
                 name=p["name"],
                 is_ai=p.get("is_ai", False),
                 seat=idx,
+                team=p.get("team") if self.game_mode == "2v2" else None,
             )
-            for idx, p in enumerate(players_config)
+            for idx, p in enumerate(ordered_cfg)
         ]
         self.player_map: Dict[str, Player] = {p.id: p for p in self.players}
+        self.team_revived: Dict[str, bool] = {"red": False, "blue": False}
 
-        self.shop_deck: List[Dict[str, Any]] = DB.build_shop_deck()
+        # V2 双牌堆：非基础道具堆（121张） + 能力堆（40张）
+        self.item_deck: List[Dict[str, Any]] = DB.build_item_deck()
+        self.ability_deck: List[Dict[str, Any]] = DB.build_ability_deck()
         self.event_deck: List[Dict[str, Any]] = DB.build_event_deck()
-        self.discard_pile: List[Dict[str, Any]] = []
+        self.item_discard: List[Dict[str, Any]] = []
+        self.ability_discard: List[Dict[str, Any]] = []
         self.event_discard: List[Dict[str, Any]] = []
 
         self.turn_number = 0
         self.current_idx = 0
-        self.phase = "init"  # start, prepare, shop, action, game_over
+        self.phase = "init"  # start, prepare, shop, action, ghost, game_over
+        self.shop_type = "random"  # "random" (3道具+1能力) | "basic" (基础商店)
         self.shop_return_phase = "action"  # 离开商店后进入的阶段（正常准备进 action，分店事件进 prepare）
-        self.shop_items: List[Dict[str, Any]] = []  # [{"card": ..., "discount_half": False, "sold": False}]
+        self.shop_items: List[Dict[str, Any]] = []
         self.current_event: Optional[Dict[str, Any]] = None
 
         self.winner_id: Optional[str] = None
+        self.winner_team: Optional[str] = None
         self.logs: List[Dict[str, Any]] = []
         self.last_dice: Optional[Dict[str, Any]] = None
         self.version = 1
@@ -163,10 +203,45 @@ class GameEngine:
         self._pending_queue: List[Tuple[Dict[str, Any], Callable[[Dict[str, Any]], None]]] = []
         self._after_event_pending = False
 
-        self.log("游戏开始！洗混商店牌堆与事件牌堆，每位玩家初始 6 生命、0 护甲、3 金币。")
+        if self.game_mode == "2v2":
+            red_names = "、".join(p.name for p in self.players if p.team == "red")
+            blue_names = "、".join(p.name for p in self.players if p.team == "blue")
+            self.log(f"⚔️ 2v2 组队模式开始！红队【{red_names}】 vs 蓝队【{blue_names}】（红蓝交错落座）。")
+        self.log("游戏开始！洗混道具牌堆、能力牌堆与事件牌堆，每位玩家初始 6 生命、0 护甲、5 金币。")
         self.start_turn()
 
-    # ---------------------- 基础工具 ----------------------
+    # ---------------------- 兼容与牌堆工具 ----------------------
+    @property
+    def shop_deck(self) -> List[Dict[str, Any]]:
+        return self.item_deck
+
+    @property
+    def discard_pile(self) -> List[Dict[str, Any]]:
+        return self.item_discard
+
+    def all_discard_cards(self) -> List[Dict[str, Any]]:
+        return self.item_discard + self.ability_discard
+
+    def discard_card(self, card: Dict[str, Any]):
+        """基础牌直接返回基础商店货架（不进入公共弃牌堆）；其余按类型归入对应弃牌堆"""
+        if not card:
+            return
+        if DB.is_basic_card(card):
+            return
+        if card.get("category") == "ability":
+            self.ability_discard.append(card)
+        else:
+            self.item_discard.append(card)
+
+    def remove_from_discard(self, card: Dict[str, Any]) -> bool:
+        if card in self.item_discard:
+            self.item_discard.remove(card)
+            return True
+        if card in self.ability_discard:
+            self.ability_discard.remove(card)
+            return True
+        return False
+
     def bump(self):
         self.version += 1
 
@@ -182,13 +257,57 @@ class GameEngine:
     def alive_players(self) -> List[Player]:
         return [p for p in self.players if p.alive]
 
+    def dead_players(self) -> List[Player]:
+        return [p for p in self.players if not p.alive]
+
     def other_alive_players(self, pid: str) -> List[Player]:
         return [p for p in self.players if p.alive and p.id != pid]
+
+    def enemy_alive_players(self, pid: str) -> List[Player]:
+        me = self.get_player(pid)
+        if self.game_mode == "2v2" and me.team:
+            return [p for p in self.players if p.alive and p.team != me.team]
+        return self.other_alive_players(pid)
+
+    def teammate_of(self, pid: str) -> Optional[Player]:
+        me = self.get_player(pid)
+        if self.game_mode != "2v2" or not me.team:
+            return None
+        for p in self.players:
+            if p.id != pid and p.team == me.team:
+                return p
+        return None
 
     def get_player(self, pid: str) -> Player:
         return self.player_map[pid]
 
     def check_game_over(self) -> bool:
+        if self.game_mode == "2v2":
+            red_alive = [p for p in self.players if p.team == "red" and p.alive]
+            blue_alive = [p for p in self.players if p.team == "blue" and p.alive]
+            if len(red_alive) == 0 or len(blue_alive) == 0:
+                self.phase = "game_over"
+                self.pending = None
+                self._pending_callback = None
+                self._pending_queue.clear()
+                if len(red_alive) > 0:
+                    self.winner_team = "red"
+                    self.winner_id = red_alive[0].id
+                    names = "、".join(p.name for p in self.players if p.team == "red")
+                    self.log(f"🏆 红队（{names}）击败敌方全员，获得 2v2 胜利！", "win")
+                elif len(blue_alive) > 0:
+                    self.winner_team = "blue"
+                    self.winner_id = blue_alive[0].id
+                    names = "、".join(p.name for p in self.players if p.team == "blue")
+                    self.log(f"🏆 蓝队（{names}）击败敌方全员，获得 2v2 胜利！", "win")
+                else:
+                    self.winner_team = None
+                    self.winner_id = None
+                    self.log("💀 双方同归于尽，本局平局！", "win")
+                self.bump()
+                return True
+            return False
+
         alive = self.alive_players()
         if len(alive) <= 1:
             self.phase = "game_over"
@@ -205,15 +324,39 @@ class GameEngine:
             return True
         return False
 
-    def draw_shop_card(self) -> Optional[Dict[str, Any]]:
-        if not self.shop_deck:
-            if not self.discard_pile:
+    def draw_item_card(self) -> Optional[Dict[str, Any]]:
+        if not self.item_deck:
+            if not self.item_discard:
                 return None
-            self.shop_deck = self.discard_pile[:]
-            self.discard_pile.clear()
-            random.shuffle(self.shop_deck)
-            self.log("商店牌堆已空，已将弃牌堆洗混重组成商店牌堆。")
-        return self.shop_deck.pop()
+            self.item_deck = self.item_discard[:]
+            self.item_discard.clear()
+            random.shuffle(self.item_deck)
+            self.log("道具牌堆已空，已将道具弃牌堆洗混重组。")
+        return self.item_deck.pop()
+
+    def draw_ability_card(self) -> Optional[Dict[str, Any]]:
+        if not self.ability_deck:
+            if not self.ability_discard:
+                return None
+            self.ability_deck = self.ability_discard[:]
+            self.ability_discard.clear()
+            random.shuffle(self.ability_deck)
+            self.log("能力牌堆已空，已将能力弃牌堆洗混重组。")
+        return self.ability_deck.pop()
+
+    def draw_shop_card(self) -> Optional[Dict[str, Any]]:
+        """通用商店摸牌（用于事件、重铸、洗牌等）：按两堆剩余张数加权从道具堆或能力堆抽 1 张"""
+        i_cnt = len(self.item_deck) + len(self.item_discard)
+        a_cnt = len(self.ability_deck) + len(self.ability_discard)
+        if i_cnt == 0 and a_cnt == 0:
+            return None
+        if i_cnt == 0:
+            return self.draw_ability_card()
+        if a_cnt == 0:
+            return self.draw_item_card()
+        if random.randrange(i_cnt + a_cnt) < i_cnt:
+            return self.draw_item_card()
+        return self.draw_ability_card()
 
     def draw_event_card(self) -> Optional[Dict[str, Any]]:
         if not self.event_deck:
@@ -285,6 +428,8 @@ class GameEngine:
         if self.pending is None and self._after_event_pending and self.phase == "start":
             self._after_event_pending = False
             self._finish_start_phase()
+        if self.phase in ("prepare", "shop", "action") and self.pending is None and not self.current_player.alive:
+            self._advance_to_next_player()
 
     # ---------------------- 资源变更管线 ----------------------
     def gain_coins(self, pid: str, amount: int, reason: str = ""):
@@ -352,11 +497,12 @@ class GameEngine:
         p.hand.append(card)
         prefix = f"{reason}：" if reason else ""
         self.log(f"🃏 {prefix}{p.name} 获得手牌【{card['name']}】。")
-        self._check_hand_overflow(pid)
 
-    def _check_hand_overflow(self, pid: str):
+    def _check_hand_overflow(self, pid: str, on_done: Optional[Callable[[], None]] = None):
         p = self.get_player(pid)
         if not p.alive or len(p.hand) <= 5:
+            if on_done:
+                on_done()
             return
         overflow = len(p.hand) - 5
 
@@ -369,22 +515,24 @@ class GameEngine:
                 for idx, c in enumerate(p.hand):
                     if c["uid"] == uid:
                         disc = p.hand.pop(idx)
-                        self.discard_pile.append(disc)
-                        self.log(f"🗑️ {p.name} 手牌超限，弃置了【{disc['name']}】。")
+                        self.discard_card(disc)
+                        self.log(f"🗑️ {p.name} 回合结束手牌超限，弃置了【{disc['name']}】。")
                         removed += 1
                         break
             # 兜底：若选的不够则自动弃置末尾
             while len(p.hand) > 5:
                 disc = p.hand.pop()
-                self.discard_pile.append(disc)
-                self.log(f"🗑️ {p.name} 手牌超限，弃置了【{disc['name']}】。")
+                self.discard_card(disc)
+                self.log(f"🗑️ {p.name} 回合结束手牌超限，弃置了【{disc['name']}】。")
+            if on_done:
+                on_done()
 
         self.push_pending(
             {
                 "type": "choose_cards",
                 "player_id": pid,
-                "title": "手牌数量超过上限（5张）",
-                "description": f"你当前有 {len(p.hand)} 张手牌，请选择 {overflow} 张牌弃置替换。",
+                "title": "回合结束：手牌数量超过上限（5张）",
+                "description": f"你当前有 {len(p.hand)} 张手牌，回合结束最多保留 5 张，请选择 {overflow} 张牌弃置。",
                 "cards": deepcopy(p.hand),
                 "min_select": overflow,
                 "max_select": overflow,
@@ -393,29 +541,53 @@ class GameEngine:
             front=True,
         )
 
+    def _trigger_quanshen_after_hp_loss(self, p: Player):
+        """V2 蜷身：每轮限 1 次（且当前无护甲时），失去至少 1 点生命后获得 2 护甲，下回合开始失去 2 护甲"""
+        if not p.alive or p.quanshen_used_this_round or p.armor > 0:
+            return
+        if not p.has_ability("ability_quanshen"):
+            return
+        before_a = p.armor
+        p.armor = min(p.max_armor, p.armor + 2)
+        gained = p.armor - before_a
+        if gained > 0:
+            p.temp_armor_loss += gained
+            p.quanshen_used_this_round = True
+            self.log(f"🦔 {p.name} 触发【蜷身】，失去生命后获得 {gained} 点临时护甲（下回合开始失效）！", "armor")
+
     def lose_hp_direct(self, pid: str, amount: int, reason: str = ""):
         """直接失去生命（不走护甲/烟雾/翻滚）"""
         p = self.get_player(pid)
         if not p.alive or amount <= 0:
             return
+        before = p.hp
         p.hp = max(0, p.hp - amount)
-        p.lost_hp_since_last_turn = True
+        lost = before - p.hp
+        if lost > 0:
+            p.lost_hp_since_last_turn = True
         prefix = f"{reason}：" if reason else ""
         self.log(f"💔 {prefix}{p.name} 失去 {amount} 点生命（{p.hp}/{p.max_hp}）。", "damage")
         if p.hp <= 0:
             self._handle_death(p)
+        elif lost > 0:
+            self._trigger_quanshen_after_hp_loss(p)
 
     def _handle_death(self, p: Player):
         if not p.alive:
             return
         p.alive = False
         for c in p.hand:
-            self.discard_pile.append(c)
+            self.discard_card(c)
         p.hand.clear()
-        for a in p.abilities:
-            self.discard_pile.append(a)
-        p.abilities.clear()
-        self.log(f"☠️ {p.name} 生命值归零，退出游戏！", "damage")
+        if self.game_mode == "2v2":
+            # 2v2 模式阵亡时能力牌冻结保留在身上，不进弃牌堆，供队友复活时继承
+            self.log(f"☠️ {p.name} 生命值归零倒下！（已生效能力牌冻结保留，队友可跳过一整回合将其复活）", "damage")
+        else:
+            for a in p.abilities:
+                self.discard_card(a)
+            p.abilities.clear()
+            p.ghost_silenced_turns = 0
+            self.log(f"☠️ {p.name} 生命值归零，化为幽灵！（此后轮到回合可掷骰 5-6 攻击存活玩家）", "damage")
         self.check_game_over()
 
     # ---------------------- 掷骰管线 ----------------------
@@ -433,14 +605,14 @@ class GameEngine:
             callback(val)
             return
 
-        has_balance = p.has_ability("ability_pingheng")
+        has_balance = p.has_ability("ability_pingheng") and p.coins >= 3
         has_adv = p.has_ability("ability_youshi")
         loaded_cards = [c for c in p.hand if c["id"] == "item_guanqiantouzi" and c["uid"] not in p.blocked_card_uids]
 
         def after_own_roll(val: int):
             self.last_dice = {"player_id": pid, "player_name": p.name, "value": val, "reason": reason}
             self.log(f"🎲 {p.name} 为「{reason}」掷出了 {val} 点！", "dice")
-            # 检查其他玩家是否持有「语出惊人」
+            # 检查其他玩家是否持有「语出惊人」（2v2 允许队友使用以帮队友改烂骰子）
             interrupters = [
                 op for op in self.other_alive_players(pid)
                 if any(c["id"] == "item_yuchujingren" and c["uid"] not in op.blocked_card_uids for c in op.hand)
@@ -457,7 +629,7 @@ class GameEngine:
                 if not op.alive:
                     ask_next(idx + 1, current_val)
                     return
-                card = next((c for c in op.hand if c["id"] == "item_yuchujingren"), None)
+                card = next((c for c in op.hand if c["id"] == "item_yuchujingren" and c["uid"] not in op.blocked_card_uids), None)
                 if not card:
                     ask_next(idx + 1, current_val)
                     return
@@ -465,7 +637,7 @@ class GameEngine:
                 def on_resp(res: Dict[str, Any]):
                     if res.get("choice") == "use":
                         op.hand.remove(card)
-                        self.discard_pile.append(card)
+                        self.discard_card(card)
                         new_val = random.randint(1, 6)
                         self.last_dice = {
                             "player_id": op.id,
@@ -496,6 +668,41 @@ class GameEngine:
 
             ask_next(0, val)
 
+        def offer_chocolate_or_finish(cur_val: int):
+            if p.chocolate_tokens > 0:
+                opts = [{"value": "keep", "label": f"保留点数 ({cur_val})"}]
+                if cur_val < 6:
+                    opts.append({"value": "plus", "label": f"🍫 消耗巧克力标记：点数 +1（变为 {cur_val + 1}）"})
+                if cur_val > 1:
+                    opts.append({"value": "minus", "label": f"🍫 消耗巧克力标记：点数 -1（变为 {cur_val - 1}）"})
+
+                def on_choc(res: Dict[str, Any]):
+                    ch = res.get("choice", "keep")
+                    if ch == "plus" and p.chocolate_tokens > 0 and cur_val < 6:
+                        p.chocolate_tokens -= 1
+                        self.log(f"🍫 {p.name} 消耗巧克力标记，将点数 {cur_val} 改为 {cur_val + 1}！", "dice")
+                        after_own_roll(cur_val + 1)
+                    elif ch == "minus" and p.chocolate_tokens > 0 and cur_val > 1:
+                        p.chocolate_tokens -= 1
+                        self.log(f"🍫 {p.name} 消耗巧克力标记，将点数 {cur_val} 改为 {cur_val - 1}！", "dice")
+                        after_own_roll(cur_val - 1)
+                    else:
+                        after_own_roll(cur_val)
+
+                self.push_pending(
+                    {
+                        "type": "choose_option",
+                        "player_id": pid,
+                        "title": f"🍫 巧克力标记微调（当前点数：{cur_val}）",
+                        "description": f"你为「{reason}」掷出了 {cur_val} 点，是否消耗 1 枚巧克力标记调整点数？",
+                        "options": opts,
+                    },
+                    on_choc,
+                    front=True,
+                )
+            else:
+                after_own_roll(cur_val)
+
         def offer_loaded_or_finish(raw_val: int):
             if loaded_cards:
                 def on_loaded(res: Dict[str, Any]):
@@ -505,12 +712,12 @@ class GameEngine:
                         lc = loaded_cards[0]
                         if lc in p.hand:
                             p.hand.remove(lc)
-                            self.discard_pile.append(lc)
+                            self.discard_card(lc)
                         self.log(f"🎯 {p.name} 打出【灌铅骰子】，将点数改为 {target_val}！", "dice")
                         self._trigger_after_item_played(p, lc, from_reaction=True)
-                        after_own_roll(target_val)
+                        offer_chocolate_or_finish(target_val)
                     else:
-                        after_own_roll(raw_val)
+                        offer_chocolate_or_finish(raw_val)
 
                 opts = [{"value": "keep", "label": f"保留原点数 ({raw_val})"}]
                 for d in range(1, 7):
@@ -527,14 +734,14 @@ class GameEngine:
                     front=True,
                 )
             else:
-                after_own_roll(raw_val)
+                offer_chocolate_or_finish(raw_val)
 
         if has_balance or has_adv:
             r1 = random.randint(1, 6)
             r2 = random.randint(1, 6) if has_adv else None
             opts = []
             if has_balance:
-                opts.append({"value": "balance", "label": "【平衡】放弃掷骰，视为 3 点"})
+                opts.append({"value": "balance", "label": "【平衡】花费 3 金币，视为掷出 3 点"})
             if has_adv:
                 opts.append({"value": f"pick_{r1}", "label": f"【优势】取第1颗骰子：{r1} 点"})
                 opts.append({"value": f"pick_{r2}", "label": f"【优势】取第2颗骰子：{r2} 点"})
@@ -543,8 +750,9 @@ class GameEngine:
 
             def on_mod(res: Dict[str, Any]):
                 ch = res.get("choice", "")
-                if ch == "balance":
-                    self.log(f"⚖️ {p.name} 发动【平衡】，视为掷出 3 点！", "dice")
+                if ch == "balance" and p.coins >= 3:
+                    self.lose_coins(p.id, 3, reason="平衡定3点")
+                    self.log(f"⚖️ {p.name} 发动【平衡】花费 3 金币，视为掷出 3 点！", "dice")
                     offer_loaded_or_finish(3)
                 elif ch.startswith("pick_"):
                     offer_loaded_or_finish(int(ch.split("_")[1]))
@@ -604,16 +812,7 @@ class GameEngine:
                     on_done()
                 return
 
-            # 3. 蜷身：受到伤害时若无护甲，先获得2护甲（下回合开始失去2甲）
-            if target.armor == 0 and target.has_ability("ability_quanshen"):
-                before_a = target.armor
-                target.armor = min(target.max_armor, target.armor + 2)
-                gained = target.armor - before_a
-                if gained > 0:
-                    target.temp_armor_loss += gained
-                    self.log(f"🦔 {target.name} 触发【蜷身】，临时获得 {gained} 点护甲！", "armor")
-
-            # 4. 护甲抵挡 & 破甲能力检查
+            # 3. 护甲抵挡 & 破甲能力检查（注：V2 蜷身改为失去至少1点生命后触发）
             if target.armor > 0 and not ignore_armor:
                 if src and src.alive and src.id != target.id and src.has_ability("ability_pojia") and len(src.hand) > 0:
                     def on_pojia(res: Dict[str, Any]):
@@ -623,7 +822,7 @@ class GameEngine:
                             for idx, c in enumerate(src.hand):
                                 if c["uid"] == uid:
                                     disc = src.hand.pop(idx)
-                                    self.discard_pile.append(disc)
+                                    self.discard_card(disc)
                                     self.log(f"💥 {src.name} 发动【破甲】弃置【{disc['name']}】，本次 {dmg} 点伤害无视护甲！", "damage")
                                     self._apply_final_damage(target, dmg, ignore_armor=True, reason=reason)
                                     if on_done:
@@ -675,8 +874,13 @@ class GameEngine:
             target.armor -= blocked
         rem = dmg - blocked
         if rem > 0:
+            before_hp = target.hp
             target.hp = max(0, target.hp - rem)
-            target.lost_hp_since_last_turn = True
+            actual_lost = before_hp - target.hp
+            if actual_lost > 0:
+                target.lost_hp_since_last_turn = True
+        else:
+            actual_lost = 0
         if blocked > 0 and rem > 0:
             self.log(f"⚔️ {prefix}{target.name} 护甲抵挡 {blocked} 点，受到 {rem} 点伤害（HP {target.hp}/{target.max_hp}，甲 {target.armor}）。", "damage")
         elif blocked > 0:
@@ -685,13 +889,100 @@ class GameEngine:
             self.log(f"⚔️ {prefix}{target.name} 受到 {rem} 点伤害（HP {target.hp}/{target.max_hp}）。", "damage")
         if target.hp <= 0:
             self._handle_death(target)
+        elif actual_lost > 0:
+            self._trigger_quanshen_after_hp_loss(target)
 
     # ---------------------- 回合流程 ----------------------
+    def _advance_to_next_player(self):
+        if self.check_game_over():
+            return
+        self.current_idx = (self.current_idx + 1) % len(self.players)
+        self.start_turn()
+
+    def _run_ghost_turn(self, p: Player):
+        """大乱斗幽灵回合：未受鞭尸压制时掷骰，5-6 对一名存活玩家造成 1 点普通伤害"""
+        self.turn_number += 1
+        self.phase = "ghost"
+        self.current_event = None
+        self.shop_items = []
+        self.last_dice = None
+
+        if p.ghost_silenced_turns > 0:
+            p.ghost_silenced_turns -= 1
+            self.log(f"🪦 幽灵【{p.name}】正处于鞭尸压制中，跳过本次幽灵掷骰（剩余 {p.ghost_silenced_turns} 回合）。", "turn")
+            self._advance_to_next_player()
+            return
+
+        self.log(f"━━━━ 第 {self.turn_number} 回合：👻 {p.name} 的幽灵回合 ━━━━", "turn")
+
+        def on_ghost_roll(res: Dict[str, Any]):
+            if res.get("choice") == "skip":
+                self.log(f"👻 {p.name} 放弃了本次幽灵掷骰。")
+                self._advance_to_next_player()
+                return
+            val = random.randint(1, 6)
+            self.last_dice = {"player_id": p.id, "player_name": f"👻{p.name}", "value": val, "reason": "幽灵袭击"}
+            if val >= 5:
+                self.log(f"👻 {p.name} 掷出了 {val} 点！可以对一名存活玩家造成 1 点伤害！", "dice")
+                alive = self.alive_players()
+                if not alive:
+                    self._advance_to_next_player()
+                    return
+                if len(alive) == 1:
+                    self.deal_damage(None, alive[0].id, 1, reason=f"幽灵({p.name})袭击", on_done=self._advance_to_next_player)
+                    return
+
+                def on_pick(res2: Dict[str, Any]):
+                    tid = res2.get("choice")
+                    if tid and self.get_player(tid).alive:
+                        self.deal_damage(None, tid, 1, reason=f"幽灵({p.name})袭击", on_done=self._advance_to_next_player)
+                    else:
+                        self._advance_to_next_player()
+
+                self.push_pending(
+                    {
+                        "type": "choose_option",
+                        "player_id": p.id,
+                        "title": f"👻 幽灵袭击（掷出 {val} 点）",
+                        "description": "选择一名存活玩家，对其造成 1 点伤害：",
+                        "options": [
+                            {"value": t.id, "label": f"{t.name}（❤️{t.hp}/{t.max_hp} 🛡️{t.armor}）"}
+                            for t in alive
+                        ],
+                    },
+                    on_pick,
+                    front=True,
+                )
+            else:
+                self.log(f"👻 {p.name} 掷出了 {val} 点（需 5 或 6），未能袭击任何玩家。", "dice")
+                self._advance_to_next_player()
+
+        self.push_pending(
+            {
+                "type": "choose_option",
+                "player_id": p.id,
+                "title": f"👻 {p.name} 的幽灵回合",
+                "description": "你已阵亡化为幽灵。掷一次骰子，若点数为 5 或 6 可对任意一名存活玩家造成 1 点伤害：",
+                "options": [
+                    {"value": "roll", "label": "🎲 掷骰尝试袭击（5-6 造成 1 伤）"},
+                    {"value": "skip", "label": "跳过"},
+                ],
+            },
+            on_ghost_roll,
+        )
+
     def start_turn(self):
         if self.check_game_over():
             return
-        while not self.players[self.current_idx].alive:
-            self.current_idx = (self.current_idx + 1) % len(self.players)
+
+        # 2v2 跳过阵亡玩家；大乱斗阵亡玩家走幽灵回合
+        if self.game_mode == "2v2":
+            while not self.players[self.current_idx].alive:
+                self.current_idx = (self.current_idx + 1) % len(self.players)
+        else:
+            if not self.players[self.current_idx].alive:
+                self._run_ghost_turn(self.players[self.current_idx])
+                return
 
         self.turn_number += 1
         p = self.current_player
@@ -706,7 +997,12 @@ class GameEngine:
         p.action_phases_left = 1
         p.item_plays_used = 0
         p.item_plays_limit = 1
-        p.free_xiaodao_this_turn = False
+        p.free_xiaodao_remaining = 0
+        p.used_free_bandage_this_turn = False
+        p.used_corpse_whip_this_turn = False
+        p.quanshen_used_this_round = False
+        p.basic_bought_counts = {}
+        p.basic_bought_total = 0
         p.free_card_uids.clear()
         p.blocked_card_uids.clear()
         p.played_any_card_this_turn = False
@@ -725,7 +1021,8 @@ class GameEngine:
         if p.smoke_prevent > 0:
             p.smoke_prevent = 0
 
-        self.log(f"━━━━ 第 {self.turn_number} 回合：{p.name} 的回合 ━━━━", "turn")
+        team_tag = "🔴红队 " if p.team == "red" else ("🔵蓝队 " if p.team == "blue" else "")
+        self.log(f"━━━━ 第 {self.turn_number} 回合：{team_tag}{p.name} 的回合 ━━━━", "turn")
 
         # 回合开始延时效果：临时护甲/临时生命
         if p.temp_armor_loss > 0:
@@ -745,70 +1042,116 @@ class GameEngine:
                 self.end_turn()
                 return
 
-        if p.skip_action_this_turn:
-            self.log(f"🚫 {p.name} 受【乐不思蜀】影响，本回合将跳过行动阶段！")
+        def continue_normal_start():
+            if p.skip_action_this_turn:
+                self.log(f"🚫 {p.name} 受【乐不思蜀】影响，本回合将跳过行动阶段！")
 
-        # 动作如潮：回合开始时可掷骰，6点则两次行动阶段
-        def proceed_event_draw():
-            if self.phase == "game_over":
-                return
-            if not p.alive:
-                self.end_turn()
-                return
-            self._after_event_pending = True
-            if p.stargaze_next:
-                p.stargaze_next = False
-                drawn = []
-                for _ in range(3):
-                    ev = self.draw_event_card()
-                    if ev:
-                        drawn.append(ev)
-                if len(drawn) > 1:
-                    def on_star(res: Dict[str, Any]):
-                        chosen_id = res.get("choice")
-                        chosen = next((e for e in drawn if e["uid"] == chosen_id), drawn[0])
-                        for e in drawn:
-                            if e["uid"] != chosen["uid"]:
-                                self.event_discard.append(e)
-                        self._trigger_event(p, chosen)
+            def proceed_event_draw():
+                if self.phase == "game_over":
+                    return
+                if not p.alive:
+                    self.end_turn()
+                    return
+                self._after_event_pending = True
+                if p.stargaze_next:
+                    p.stargaze_next = False
+                    drawn = []
+                    for _ in range(3):
+                        ev = self.draw_event_card()
+                        if ev:
+                            drawn.append(ev)
+                    if len(drawn) > 1:
+                        def on_star(res: Dict[str, Any]):
+                            chosen_id = res.get("choice")
+                            chosen = next((e for e in drawn if e["uid"] == chosen_id), drawn[0])
+                            for e in drawn:
+                                if e["uid"] != chosen["uid"]:
+                                    self.event_discard.append(e)
+                            self._trigger_event(p, chosen)
+                            self._pump_pending_queue()
+
+                        self.push_pending(
+                            {
+                                "type": "choose_option",
+                                "player_id": p.id,
+                                "title": "🔭 观星：选择本回合的事件牌",
+                                "description": "你从事件牌堆摸出 3 张牌，选择其中 1 张触发：",
+                                "options": [
+                                    {"value": e["uid"], "label": f"【{e['name']}】{e['effect']}"}
+                                    for e in drawn
+                                ],
+                            },
+                            on_star,
+                        )
+                        return
+                    elif drawn:
+                        self._trigger_event(p, drawn[0])
                         self._pump_pending_queue()
+                        return
 
-                    self.push_pending(
-                        {
-                            "type": "choose_option",
-                            "player_id": p.id,
-                            "title": "🔭 观星：选择本回合的事件牌",
-                            "description": "你从事件牌堆摸出 3 张牌，选择其中 1 张触发：",
-                            "options": [
-                                {"value": e["uid"], "label": f"【{e['name']}】{e['effect']}"}
-                                for e in drawn
-                            ],
-                        },
-                        on_star,
-                    )
-                    return
-                elif drawn:
-                    self._trigger_event(p, drawn[0])
-                    self._pump_pending_queue()
-                    return
+                ev = self.draw_event_card()
+                if ev:
+                    self._trigger_event(p, ev)
+                self._pump_pending_queue()
 
-            ev = self.draw_event_card()
-            if ev:
-                self._trigger_event(p, ev)
-            self._pump_pending_queue()
+            if p.has_ability("ability_dongzuoruchao"):
+                def on_surge(val: int):
+                    if val == 6:
+                        p.action_phases_left = 2
+                        self.log(f"⚡ {p.name} 触发【动作如潮】掷出 6 点，本回合可进行两次行动阶段！", "dice")
+                    else:
+                        self.log(f"⚡ {p.name} 触发【动作如潮】掷出 {val} 点，未获得额外行动阶段。")
+                    proceed_event_draw()
 
-        if p.has_ability("ability_dongzuoruchao"):
-            def on_surge(val: int):
-                if val == 6:
-                    p.action_phases_left = 2
-                    self.log(f"⚡ {p.name} 触发【动作如潮】掷出 6 点，本回合可进行两次行动阶段！", "dice")
-                else:
-                    self.log(f"⚡ {p.name} 触发【动作如潮】掷出 {val} 点，未获得额外行动阶段。")
+                self.request_dice(p.id, "动作如潮", on_surge)
+            else:
                 proceed_event_draw()
 
-            self.request_dice(p.id, "动作如潮", on_surge)
-        else:
-            proceed_event_draw()
+        # 2v2 队友复活机会（回合最开头、摸事件牌前询问；每队整局限 1 次）
+        mate = self.teammate_of(p.id)
+        if self.game_mode == "2v2" and mate and (not mate.alive) and p.team and (not self.team_revived.get(p.team, False)):
+            def on_revive_choice(res: Dict[str, Any]):
+                if res.get("choice") == "revive":
+                    self.team_revived[p.team] = True
+                    mate.alive = True
+                    mate.hp = min(2, mate.max_hp)
+                    mate.armor = 0
+                    mate.coins = 5
+                    mate.hand.clear()
+                    mate.temp_hp_loss = 0
+                    mate.temp_armor_loss = 0
+                    mate.smoke_prevent = 0
+                    mate.debt_due = 0
+                    mate.debt_ready_this_turn = 0
+                    mate.skip_action_next = False
+                    mate.skip_action_this_turn = False
+                    mate.sharp_bonus = 0
+                    mate.lost_hp_since_last_turn = False
+                    ab_names = "、".join(a["name"] for a in mate.abilities) or "无"
+                    self.log(
+                        f"✨ {p.name} 跳过自身一整个回合，成功复活了队友【{mate.name}】！（2 生命、5 金币、保留能力：{ab_names}）",
+                        "heal",
+                    )
+                    self.end_turn()
+                else:
+                    continue_normal_start()
+
+            self.push_pending(
+                {
+                    "type": "choose_option",
+                    "player_id": p.id,
+                    "title": f"✨ 2v2 队友复活：{mate.name}",
+                    "description": f"你的队友【{mate.name}】已阵亡。是否跳过自身一整个回合将其以 2 生命、5 金币、保留原能力牌复活？（每队整局限 1 次）",
+                    "options": [
+                        {"value": "revive", "label": f"✨ 跳过本回合，立即复活【{mate.name}】"},
+                        {"value": "normal", "label": "暂不复活，正常进行本回合"},
+                    ],
+                },
+                on_revive_choice,
+            )
+            return
+
+        continue_normal_start()
 
     def _finish_start_phase(self):
         if self.check_game_over():
@@ -858,8 +1201,27 @@ class GameEngine:
             self.heal_hp(p.id, 1, reason="香飘飘热饮")
             return
         if eid == "event_fendian":
-            # 先给起始阶段固定收入还是直接开商店？按规则先触发事件，离开分店后回到准备阶段
-            self._open_shop(p, return_phase="prepare", is_branch=True)
+            def on_branch(res: Dict[str, Any]):
+                ch = res.get("choice", "random")
+                if ch == "basic":
+                    self._open_basic_shop(p, return_phase="prepare", is_branch=True)
+                else:
+                    self._open_shop(p, return_phase="prepare", is_branch=True)
+
+            self.push_pending(
+                {
+                    "type": "choose_option",
+                    "player_id": p.id,
+                    "title": "🏪 分店：选择要逛的商店",
+                    "description": ev.get("flavor", ""),
+                    "event": ev,
+                    "options": [
+                        {"value": "random", "label": "🏪 打开随机商店（3 道具 + 1 能力）"},
+                        {"value": "basic", "label": "🧰 打开基础商店（小刀 / 护甲 / 绷带）"},
+                    ],
+                },
+                on_branch,
+            )
             return
         if eid == "event_chubuqudefangjian":
             secret_val = random.randint(1, 6)
@@ -916,7 +1278,7 @@ class GameEngine:
             def auction_step(idx: int):
                 if idx >= len(order) or not goods:
                     for left in goods:
-                        self.discard_pile.append(left)
+                        self.discard_card(left)
                     return
                 bidder = self.get_player(order[idx])
                 if not bidder.alive:
@@ -965,7 +1327,8 @@ class GameEngine:
         damage_cards = [c for c in p.hand if DB.is_damage_item(c)]
         ge2_cards = [c for c in p.hand if DB.is_max_damage_ge2(c)]
         ge3_cost_cards = [c for c in p.hand if c.get("cost", 0) >= 3]
-        discard_le4 = [c for c in self.discard_pile if c.get("cost", 0) <= 4]
+        all_disc = self.all_discard_cards()
+        discard_le4 = [c for c in all_disc if c.get("cost", 0) <= 4]
 
         def ask_event_choice(options: List[Dict[str, Any]], handler: Callable[[str], None]):
             self.push_pending(
@@ -1014,7 +1377,7 @@ class GameEngine:
                                 self.gain_coins(p.id, 4, reason="垃圾回收-有用零件")
                             else:
                                 self.gain_coins(p.id, 2, reason="垃圾回收-大货")
-                                self._ask_pick_from_discard(p, self.discard_pile, "从弃牌堆选 1 张牌加入手牌")
+                                self._ask_pick_from_discard(p, self.all_discard_cards(), "从弃牌堆选 1 张牌加入手牌")
                         self.request_dice(p.id, "垃圾回收(淘垃圾)", on_roll)
                     self._ask_discard_cards(p, p.hand, 1, 1, "弃置 1 张手牌来淘垃圾", after_disc)
                 elif ch == "2" and p.coins >= 2:
@@ -1037,11 +1400,11 @@ class GameEngine:
             def handle(ch):
                 if ch == "1":
                     for a in p.abilities:
-                        self.discard_pile.append(a)
+                        self.discard_card(a)
                     p.abilities.clear()
                     p.max_abilities = max(0, p.max_abilities - 1)
                     p.alien_mod = True
-                    self.log(f"👽 {p.name} 接受外星人改造！能力上限降至 {p.max_abilities}，此后手牌中的能力牌可视为任意手牌道具牌打出！", "event")
+                    self.log(f"👽 {p.name} 接受外星人改造！能力上限降至 {p.max_abilities}，此后手牌中的能力牌可视为任意手牌基础/道具牌打出！", "event")
                 else:
                     self.log(f"{p.name} 逃离了手术台。")
             ask_event_choice([
@@ -1059,10 +1422,11 @@ class GameEngine:
                         elif v <= 4:
                             self.gain_coins(p.id, 3, reason="奇怪商人-珠宝")
                         else:
-                            if p.hand and self.discard_pile:
+                            pool_now = self.all_discard_cards()
+                            if p.hand and pool_now:
                                 def after_disc(disc_list):
                                     if disc_list:
-                                        self._ask_pick_from_discard(p, self.discard_pile, "神秘大奖：从弃牌堆选 1 张牌加入手牌")
+                                        self._ask_pick_from_discard(p, self.all_discard_cards(), "神秘大奖：从弃牌堆选 1 张牌加入手牌")
                                 self._ask_discard_cards(p, p.hand, 0, 1, "神秘大奖：可弃置 1 张手牌换取弃牌堆 1 张牌", after_disc)
                             else:
                                 self.log("奇怪商人：抽中神秘大奖，但手牌或弃牌堆为空。")
@@ -1092,12 +1456,13 @@ class GameEngine:
         elif eid == "event_qiaokeli":
             def handle(ch):
                 if ch == "1":
-                    self.log(f"🍫 {p.name} 吃了金币巧克力，甜甜的，但也没别的感觉了。")
+                    p.chocolate_tokens += 1
+                    self.log(f"🍫 {p.name} 吃了金币巧克力，获得 1 枚巧克力标记（下次掷骰后可令点数 +1 或 -1）！", "event")
                 else:
                     self.log(f"🐶 {p.name} 把巧克力扔了喂狗（狗狗很开心？）。")
             ask_event_choice([
-                {"value": "1", "label": "(1) 吃了：甜甜的，但也没别的感觉了"},
-                {"value": "2", "label": "(2) 扔了喂狗"},
+                {"value": "1", "label": "(1) 吃了：甜甜的，获得 1 枚巧克力标记（下次掷骰可 ±1）"},
+                {"value": "2", "label": "(2) 扔了喂狗：无事发生"},
             ], handle)
 
         elif eid == "event_yingjiyiliaozhan":
@@ -1228,7 +1593,7 @@ class GameEngine:
                             self.give_card_to_hand(p.id, c, reason="藏宝图宝藏")
                             break
                         else:
-                            self.discard_pile.append(c)
+                            self.discard_card(c)
                             self.log(f"🗺️ 藏宝图摸到【{c['name']}】（{c['cost']}金币 > 4），弃置重摸。")
                 else:
                     self.gain_coins(p.id, 3, reason="卖掉藏宝图")
@@ -1299,35 +1664,52 @@ class GameEngine:
 
         elif eid == "event_duma":
             def handle(ch):
-                if ch in ("1", "2") and p.coins >= 1:
-                    horse = "白马" if ch == "1" else "黑马"
+                if ch == "1" and p.coins >= 2:
                     def on_bet(res: Dict[str, Any]):
-                        bet = max(1, min(p.coins, int(res.get("number", 1))))
+                        bet = max(2, min(p.coins, int(res.get("number", 2))))
                         p.coins -= bet
-                        self.log(f"🐎 {p.name} 押注 {bet} 金币在【{horse}】上！")
+                        self.log(f"🐎 {p.name} 押注 {bet} 金币在【白马】上！")
                         def on_roll(v):
-                            if ch == "1":  # 白马
-                                if v <= 4:
-                                    win = math.ceil(bet / 2)
-                                    p.coins += bet
-                                    self.gain_coins(p.id, win, reason="押白马获胜(返本+盈利)")
-                                else:
-                                    self.log(f"🐎 白马落败，{p.name} 失去了 {bet} 金币。")
-                            else:  # 黑马
-                                if v <= 2:
-                                    p.coins += bet
-                                    self.gain_coins(p.id, bet, reason="押黑马大胜(返本+盈利)")
-                                elif v <= 4:
-                                    p.coins += bet
-                                    self.log(f"🐎 赛场平局，退回 {p.name} 所押的 {bet} 金币。")
-                                else:
-                                    self.log(f"🐎 黑马落败，{p.name} 失去了 {bet} 金币。")
-                        self.request_dice(p.id, f"赌马({horse})", on_roll)
+                            if v <= 4:
+                                win = max(1, bet // 2)
+                                p.coins += bet
+                                self.gain_coins(p.id, win, reason="押白马获胜(返本+盈利)")
+                            else:
+                                self.log(f"🐎 白马落败，{p.name} 失去了 {bet} 金币。")
+                        self.request_dice(p.id, "赌马(白马)", on_roll)
                     self.push_pending(
                         {
                             "type": "choose_number",
                             "player_id": p.id,
-                            "title": f"🐎 赌马：押注{horse}",
+                            "title": "🐎 赌马：押注白马",
+                            "description": f"请选择押注金币数量（2 ~ {p.coins}）：",
+                            "min": 2,
+                            "max": p.coins,
+                            "default": min(2, p.coins),
+                        },
+                        on_bet,
+                        front=True,
+                    )
+                elif ch == "2" and p.coins >= 1:
+                    def on_bet(res: Dict[str, Any]):
+                        bet = max(1, min(p.coins, int(res.get("number", 1))))
+                        p.coins -= bet
+                        self.log(f"🐎 {p.name} 押注 {bet} 金币在【黑马】上！")
+                        def on_roll(v):
+                            if v <= 2:
+                                p.coins += bet
+                                self.gain_coins(p.id, bet, reason="押黑马大胜(返本+盈利)")
+                            elif v <= 4:
+                                p.coins += bet
+                                self.log(f"🐎 赛场平局，退回 {p.name} 所押的 {bet} 金币。")
+                            else:
+                                self.log(f"🐎 黑马落败，{p.name} 失去了 {bet} 金币。")
+                        self.request_dice(p.id, "赌马(黑马)", on_roll)
+                    self.push_pending(
+                        {
+                            "type": "choose_number",
+                            "player_id": p.id,
+                            "title": "🐎 赌马：押注黑马",
                             "description": f"请选择押注金币数量（1 ~ {p.coins}）：",
                             "min": 1,
                             "max": p.coins,
@@ -1339,8 +1721,8 @@ class GameEngine:
                 else:
                     self.log(f"{p.name} 遵纪守法，拒绝了赌博。")
             ask_event_choice([
-                {"value": "1", "label": "(1) 押白马：1-4 赢半注（向上取整），5-6 输掉押注", "disabled": p.coins < 1},
-                {"value": "2", "label": "(2) 押黑马：1-2 赢全注，3-4 退本，5-6 输掉押注", "disabled": p.coins < 1},
+                {"value": "1", "label": "(1) 押白马（至少2金）：1-4 赢半注（向下取整，至少+1），5-6 输掉", "disabled": p.coins < 2},
+                {"value": "2", "label": "(2) 押黑马：1-2 赢全注，3-4 退本金，5-6 输掉", "disabled": p.coins < 1},
                 {"value": "3", "label": "(3) 遵纪守法，拒绝赌博"},
             ], handle)
 
@@ -1418,7 +1800,7 @@ class GameEngine:
                 for idx, c in enumerate(p.hand):
                     if c["uid"] == uid:
                         disc = p.hand.pop(idx)
-                        self.discard_pile.append(disc)
+                        self.discard_card(disc)
                         discarded.append(disc)
                         self.log(f"🗑️ {p.name} 弃置了【{disc['name']}】。")
                         break
@@ -1450,11 +1832,12 @@ class GameEngine:
 
         def on_pick(res: Dict[str, Any]):
             uid = res.get("choice")
-            for idx, c in enumerate(self.discard_pile):
-                if c["uid"] == uid:
-                    picked = self.discard_pile.pop(idx)
-                    self.give_card_to_hand(p.id, picked, reason="回收")
-                    return
+            for pile in (self.item_discard, self.ability_discard):
+                for idx, c in enumerate(pile):
+                    if c["uid"] == uid:
+                        picked = pile.pop(idx)
+                        self.give_card_to_hand(p.id, picked, reason="回收")
+                        return
 
         self.push_pending(
             {
@@ -1468,26 +1851,59 @@ class GameEngine:
             front=True,
         )
 
-    # ---------------------- 准备阶段 & 商店 ----------------------
+    # ---------------------- 准备阶段 & 双商店（随机商店 3+1 / 基础商店） ----------------------
     def _open_shop(self, p: Player, return_phase: str = "action", is_branch: bool = False):
         self.phase = "shop"
+        self.shop_type = "random"
         self.shop_return_phase = return_phase
         p.shop_bought_count = 0
-        count = 4 if p.has_ability("ability_gouwuche") else 3
+        item_cnt = 4 if p.has_ability("ability_gouwuche") else 3
         self.shop_items = []
-        for _ in range(count):
-            c = self.draw_shop_card()
+        for _ in range(item_cnt):
+            c = self.draw_item_card()
             if c:
                 self.shop_items.append({"card": c, "discount_half": False, "sold": False})
+        ab = self.draw_ability_card()
+        if ab:
+            self.shop_items.append({"card": ab, "discount_half": False, "sold": False})
         tag = "（分店）" if is_branch else ""
-        self.log(f"🏪 {p.name} 打开了商店{tag}，展示 {len(self.shop_items)} 件商品。", "shop")
+        self.log(f"🏪 {p.name} 打开了随机商店{tag}，展示 {item_cnt} 张道具 + 1 张能力。", "shop")
+        self.bump()
+
+    def _refresh_basic_shop_items(self, p: Player):
+        self.shop_items = []
+        for cfg in BASIC_SHOP_CONFIG:
+            cid = cfg["id"]
+            c = DB.make_instance(cid)
+            bought_n = p.basic_bought_counts.get(cid, 0)
+            c["cost"] = cfg["base"] + bought_n * cfg["step"]
+            self.shop_items.append({
+                "card": c,
+                "discount_half": False,
+                "sold": p.basic_bought_total >= 3,
+                "basic_id": cid,
+                "base_price": cfg["base"],
+                "step_price": cfg["step"],
+                "bought_this_turn": bought_n,
+            })
+
+    def _open_basic_shop(self, p: Player, return_phase: str = "action", is_branch: bool = False):
+        self.phase = "shop"
+        self.shop_type = "basic"
+        self.shop_return_phase = return_phase
+        p.basic_bought_total = 0
+        self._refresh_basic_shop_items(p)
+        tag = "（分店）" if is_branch else ""
+        self.log(f"🧰 {p.name} 打开了基础商店{tag}（每次最多买 3 张，同名牌本回合递增加价）。", "shop")
         self.bump()
 
     def get_shop_item_price(self, p: Player, shop_entry: Dict[str, Any]) -> int:
+        if self.shop_type == "basic":
+            return shop_entry["card"].get("cost", 0)
         base = shop_entry["card"].get("cost", 0)
         if shop_entry.get("discount_half"):
             base = math.ceil(base / 2)
-        # 会员卡：每次购买的第二张牌价格-2
+        # 会员卡：每次在随机商店购买的第二张牌价格-2
         if p.has_ability("ability_huiyuanka") and p.shop_bought_count == 1:
             base = max(0, base - 2)
         return base
@@ -1504,14 +1920,41 @@ class GameEngine:
 
     def action_prepare_shop(self, pid: str) -> Dict[str, Any]:
         if self.phase != "prepare" or self.current_player.id != pid or self.pending:
-            return {"ok": False, "error": "当前无法打开商店"}
+            return {"ok": False, "error": "当前无法打开随机商店"}
         self._open_shop(self.current_player, return_phase="action")
+        return {"ok": True}
+
+    def action_prepare_basic_shop(self, pid: str) -> Dict[str, Any]:
+        if self.phase != "prepare" or self.current_player.id != pid or self.pending:
+            return {"ok": False, "error": "当前无法打开基础商店"}
+        self._open_basic_shop(self.current_player, return_phase="action")
         return {"ok": True}
 
     def action_shop_buy(self, pid: str, card_uid: str) -> Dict[str, Any]:
         if self.phase != "shop" or self.current_player.id != pid or self.pending:
             return {"ok": False, "error": "当前无法购买商品"}
         p = self.current_player
+
+        if self.shop_type == "basic":
+            if p.basic_bought_total >= 3:
+                return {"ok": False, "error": "本次基础商店已达购买上限（最多 3 张）"}
+            entry = next((e for e in self.shop_items if e["card"]["uid"] == card_uid or e.get("basic_id") == card_uid), None)
+            if not entry:
+                return {"ok": False, "error": "基础商品不存在"}
+            price = self.get_shop_item_price(p, entry)
+            if p.coins < price:
+                return {"ok": False, "error": f"金币不足（需要 {price} 金币）"}
+            p.coins -= price
+            cid = entry["basic_id"]
+            p.basic_bought_counts[cid] = p.basic_bought_counts.get(cid, 0) + 1
+            p.basic_bought_total += 1
+            bought_card = DB.make_instance(cid)
+            self.log(f"🧰 {p.name} 在基础商店花费 {price} 金币购买了【{bought_card['name']}】（本次已购 {p.basic_bought_total}/3）！", "shop")
+            self.give_card_to_hand(p.id, bought_card, reason="基础商店")
+            self._refresh_basic_shop_items(p)
+            self.bump()
+            return {"ok": True}
+
         entry = next((e for e in self.shop_items if e["card"]["uid"] == card_uid and not e["sold"]), None)
         if not entry:
             return {"ok": False, "error": "商品不存在或已售罄"}
@@ -1522,13 +1965,15 @@ class GameEngine:
         entry["sold"] = True
         p.shop_bought_count += 1
         self.log(f"🛍️ {p.name} 花费 {price} 金币购买了【{entry['card']['name']}】！", "shop")
-        self.give_card_to_hand(p.id, entry["card"], reason="商店购买")
+        self.give_card_to_hand(p.id, entry["card"], reason="随机商店")
         self.bump()
         return {"ok": True}
 
     def action_shop_refresh(self, pid: str) -> Dict[str, Any]:
         if self.phase != "shop" or self.current_player.id != pid or self.pending:
             return {"ok": False, "error": "当前无法刷新商店"}
+        if self.shop_type != "random":
+            return {"ok": False, "error": "【刷新】仅可在随机商店使用"}
         p = self.current_player
         if not p.has_ability("ability_shuaxin"):
             return {"ok": False, "error": "你没有【刷新】能力"}
@@ -1540,23 +1985,27 @@ class GameEngine:
         p.used_refresh_this_turn = True
         for e in self.shop_items:
             if not e["sold"]:
-                self.discard_pile.append(e["card"])
-        count = 4 if p.has_ability("ability_gouwuche") else 3
+                self.discard_card(e["card"])
+        item_cnt = 4 if p.has_ability("ability_gouwuche") else 3
         self.shop_items = []
-        for _ in range(count):
-            c = self.draw_shop_card()
+        for _ in range(item_cnt):
+            c = self.draw_item_card()
             if c:
                 self.shop_items.append({"card": c, "discount_half": False, "sold": False})
-        self.log(f"🔄 {p.name} 发动【刷新】花费 2 金币重抽商店！", "shop")
+        ab = self.draw_ability_card()
+        if ab:
+            self.shop_items.append({"card": ab, "discount_half": False, "sold": False})
+        self.log(f"🔄 {p.name} 发动【刷新】花费 2 金币重抽随机商店！", "shop")
         self.bump()
         return {"ok": True}
 
     def action_shop_close(self, pid: str) -> Dict[str, Any]:
         if self.phase != "shop" or self.current_player.id != pid or self.pending:
             return {"ok": False, "error": "当前无法离开商店"}
-        for e in self.shop_items:
-            if not e["sold"]:
-                self.discard_pile.append(e["card"])
+        if self.shop_type == "random":
+            for e in self.shop_items:
+                if not e["sold"]:
+                    self.discard_card(e["card"])
         self.shop_items = []
         if self.shop_return_phase == "prepare":
             self.phase = "prepare"
@@ -1608,33 +2057,77 @@ class GameEngine:
             return
         self.end_turn()
 
+    def action_corpse_whip(self, pid: str, target_pid: str) -> Dict[str, Any]:
+        """大乱斗专属「鞭尸」：行动阶段每回合限 1 次（不占出牌次数），弃置一张带伤害的牌使死亡玩家接下来 2 个幽灵回合无法造成伤害"""
+        if self.game_mode != "ffa":
+            return {"ok": False, "error": "鞭尸仅在大乱斗模式可用"}
+        if self.phase != "action" or self.current_player.id != pid or self.pending:
+            return {"ok": False, "error": "仅可在自己的行动阶段进行鞭尸"}
+        p = self.current_player
+        if p.used_corpse_whip_this_turn:
+            return {"ok": False, "error": "本回合已经进行过鞭尸"}
+        if target_pid not in self.player_map:
+            return {"ok": False, "error": "目标玩家不存在"}
+        target = self.get_player(target_pid)
+        if target.alive:
+            return {"ok": False, "error": "只能对已阵亡的玩家进行鞭尸"}
+        dmg_cards = [c for c in p.hand if DB.is_damage_item(c)]
+        if not dmg_cards:
+            return {"ok": False, "error": "手牌中没有可造成伤害的牌（基础/道具）用于鞭尸"}
+
+        def after_disc(disc):
+            if disc:
+                p.used_corpse_whip_this_turn = True
+                target.ghost_silenced_turns = 2
+                self.log(f"🪦 {p.name} 弃置【{disc[0]['name']}】对【{target.name}】进行了鞭尸！{target.name} 接下来 2 个幽灵回合无法攻击！", "play")
+
+        self._ask_discard_cards(
+            p,
+            dmg_cards,
+            1,
+            1,
+            f"【鞭尸】选择 1 张带伤害的牌弃置，压制幽灵【{target.name}】2 回合（不计入出牌次数）",
+            after_disc,
+        )
+        return {"ok": True}
+
     def end_turn(self):
         if self.check_game_over():
             return
         p = self.current_player
-        if p.alive:
-            # 龟甲：本回合没出牌获得1护甲
-            if not p.played_any_card_this_turn and p.has_ability("ability_guijia"):
-                self.gain_armor(p.id, 1, reason="龟甲")
-            # 借贷到期结算
-            if p.debt_ready_this_turn > 0:
-                debts = p.debt_ready_this_turn
-                p.debt_ready_this_turn = 0
-                for _ in range(debts):
-                    if p.coins >= 4:
-                        self.lose_coins(p.id, 4, reason="偿还借贷")
-                    else:
-                        self.log(f"🏦 {p.name} 金币不足 4，无力偿还【借贷】，受到 1 点伤害！", "damage")
-                        self.deal_damage(None, p.id, 1, reason="借贷违约")
-                        if not p.alive or self.phase == "game_over":
-                            return
-            # 重置仪式匕首标记（从现在起直到下次自己回合之间是否掉血）
-            p.lost_hp_since_last_turn = False
 
-        if self.check_game_over():
+        def finish_turn_after_discard():
+            if self.check_game_over():
+                return
+            if p.alive:
+                # 龟甲：本回合没出牌获得1护甲
+                if not p.played_any_card_this_turn and p.has_ability("ability_guijia"):
+                    self.gain_armor(p.id, 1, reason="龟甲")
+                # 借贷到期结算
+                if p.debt_ready_this_turn > 0:
+                    debts = p.debt_ready_this_turn
+                    p.debt_ready_this_turn = 0
+                    for _ in range(debts):
+                        if p.coins >= 4:
+                            self.lose_coins(p.id, 4, reason="偿还借贷")
+                        else:
+                            self.log(f"🏦 {p.name} 金币不足 4，无力偿还【借贷】，受到 1 点伤害！", "damage")
+                            self.deal_damage(None, p.id, 1, reason="借贷违约")
+                            if not p.alive or self.phase == "game_over":
+                                return
+                # 重置仪式匕首标记（从现在起直到下次自己回合之间是否掉血）
+                p.lost_hp_since_last_turn = False
+
+            if self.check_game_over():
+                return
+            self._advance_to_next_player()
+
+        # V2：手牌上限在回合结束时结算（最多保留 5 张）
+        if p.alive and len(p.hand) > 5:
+            self._check_hand_overflow(p.id, on_done=finish_turn_after_discard)
             return
-        self.current_idx = (self.current_idx + 1) % len(self.players)
-        self.start_turn()
+
+        finish_turn_after_discard()
 
     # ---------------------- 主动能力触发 ----------------------
     def action_use_active_ability(self, pid: str, ability_key: str) -> Dict[str, Any]:
@@ -1690,14 +2183,35 @@ class GameEngine:
 
         return {"ok": False, "error": "未知主动能力"}
 
-    # ---------------------- 出牌管线（能力牌 & 40 张道具牌） ----------------------
+    # ---------------------- 出牌管线（能力牌 & 基础/道具牌） ----------------------
+    def _is_card_free_now(self, p: Player, card: Dict[str, Any], effective: Optional[Dict[str, Any]] = None) -> bool:
+        eff = effective or card
+        if eff["category"] == "ability":
+            return True
+        if self.phase == "shop":
+            return True
+        cid = eff["id"]
+        if cid in FREE_ACTION_ITEM_IDS:
+            return True
+        if cid == "item_bengdai" and not p.used_free_bandage_this_turn:
+            return True
+        if cid == "item_xiaodao" and p.free_xiaodao_remaining > 0:
+            return True
+        if card["uid"] in p.free_card_uids:
+            return True
+        return False
+
     def can_play_card(self, p: Player, card: Dict[str, Any]) -> Tuple[bool, str]:
         if card["uid"] in p.blocked_card_uids:
             return False, "此牌本回合被【不准】禁止打出"
         cid = card["id"]
 
         if self.phase == "shop":
-            if cid in SHOP_PHASE_ITEM_IDS:
+            if cid == "item_jiedai":
+                return True, ""
+            if cid == "item_zhekouquan":
+                if self.shop_type != "random":
+                    return False, "【折扣券】仅可在随机商店使用"
                 return True, ""
             return False, "商店阶段仅可打出【借贷】或【折扣券】"
 
@@ -1705,17 +2219,22 @@ class GameEngine:
             return False, "仅可在行动阶段出牌"
 
         if card["category"] == "ability":
-            if p.max_abilities <= 0 and not p.alien_mod:
+            can_equip = (p.max_abilities > 0) and (not p.has_ability(cid))
+            if not can_equip and not p.alien_mod:
+                if p.has_ability(cid):
+                    return False, "不能同时生效两张同名能力牌"
                 return False, "你的能力牌上限为 0"
             return True, ""
 
-        # 道具牌
+        # 基础/道具牌
         if cid in REACTION_ONLY_ITEM_IDS:
             return False, "此牌仅在特定响应时机打出"
         if cid in SHOP_PHASE_ITEM_IDS:
             return False, "此牌仅在打开商店后打出"
-        if cid == "item_dianju" and len(p.hand) < 5:
-            return False, "【电锯】需要手牌为满（5张）才能打出"
+        if cid == "item_dianju":
+            other_non_basic = [c for c in p.hand if c["uid"] != card["uid"] and DB.is_non_basic_item(c)]
+            if len(other_non_basic) < 3:
+                return False, "【电锯】需要至少 3 张其他非基础道具牌用于弃置"
         if cid == "item_mofangzhe" and len(p.hand) < 2:
             return False, "【模仿者】需要至少有 1 张其他手牌"
         if cid == "item_yinshuaji" and len(p.hand) < 2:
@@ -1723,13 +2242,9 @@ class GameEngine:
         if cid == "item_jiqvshengming" and len(p.hand) < 2:
             return False, "【汲取生命】需要至少有 1 张其他手牌可弃置"
 
-        is_free = (
-            cid in FREE_ACTION_ITEM_IDS
-            or (cid == "item_xiaodao" and p.free_xiaodao_this_turn)
-            or (card["uid"] in p.free_card_uids)
-        )
+        is_free = self._is_card_free_now(p, card)
         if not is_free and p.item_plays_used >= p.item_plays_limit:
-            return False, "本行动阶段道具出牌次数已用尽"
+            return False, "本行动阶段非能力牌出牌次数已用尽"
         return True, ""
 
     def action_play_card(self, pid: str, card_uid: str, as_item_uid: Optional[str] = None) -> Dict[str, Any]:
@@ -1781,12 +2296,15 @@ class GameEngine:
             )
             return {"ok": True}
 
-        # 如果有外星人改造且打出能力牌且没指定模式，询问正常装备还是当道具打
+        # 如果有外星人改造且打出能力牌且没指定模式，询问正常装备还是当基础/道具打
         if p.alien_mod and card["category"] == "ability" and not mimic_card:
-            other_items = [c for c in p.hand if c["category"] == "item" and c["id"] not in REACTION_ONLY_ITEM_IDS and c["id"] not in SHOP_PHASE_ITEM_IDS]
+            other_items = [
+                c for c in p.hand
+                if DB.is_playable_non_ability(c) and c["id"] not in REACTION_ONLY_ITEM_IDS and c["id"] not in SHOP_PHASE_ITEM_IDS
+            ]
             if other_items:
                 opts = []
-                if p.max_abilities > 0:
+                if p.max_abilities > 0 and not p.has_ability(card["id"]):
                     opts.append({"value": "equip", "label": f"正常装备能力牌【{card['name']}】"})
                 for it in other_items:
                     opts.append({"value": it["uid"], "label": f"👽 外星人改造：视为【{it['name']}】打出"})
@@ -1817,22 +2335,30 @@ class GameEngine:
         # 检查 13点（出牌前手牌总价值 == 13）
         double_effect = p.has_ability("ability_13dian") and p.hand_total_cost() == 13
         effective = mimic_card if mimic_card else card
-        eff_is_item = (effective["category"] == "item")
+        eff_is_non_ability = DB.is_playable_non_ability(effective)
 
-        # 计算是否消耗出牌次数
-        is_free = (
-            not eff_is_item
-            or self.phase == "shop"
-            or effective["id"] in FREE_ACTION_ITEM_IDS
-            or (effective["id"] == "item_xiaodao" and p.free_xiaodao_this_turn)
-            or (card["uid"] in p.free_card_uids)
-        )
+        # 计算消耗类型（若被【不准】反制则完整退回，不计入对方出牌次数）
+        used_play_slot = False
+        used_free_bandage = False
+        used_free_xiaodao = False
+        prev_played_any = p.played_any_card_this_turn
+
+        if eff_is_non_ability and self.phase != "shop":
+            if effective["id"] in FREE_ACTION_ITEM_IDS or (card["uid"] in p.free_card_uids):
+                pass
+            elif effective["id"] == "item_bengdai" and not p.used_free_bandage_this_turn:
+                p.used_free_bandage_this_turn = True
+                used_free_bandage = True
+            elif effective["id"] == "item_xiaodao" and p.free_xiaodao_remaining > 0:
+                p.free_xiaodao_remaining -= 1
+                used_free_xiaodao = True
+            else:
+                p.item_plays_used += 1
+                used_play_slot = True
 
         # 从手牌移出
         p.hand.remove(card)
         p.played_any_card_this_turn = True
-        if eff_is_item and not is_free:
-            p.item_plays_used += 1
 
         if mimic_card:
             self.log(f"🃏 {p.name} 打出【{card['name']}】（视为【{mimic_card['name']}】）！", "play")
@@ -1842,21 +2368,22 @@ class GameEngine:
         if double_effect:
             self.log(f"✨ {p.name} 手牌总价值恰好为 13，触发【13点】——此牌生效两次！", "event")
 
-        # 检查【不准】反制窗口
+        # 检查【不准】反制窗口（2v2 仅询敌方）
         counters = [
-            op for op in self.other_alive_players(p.id)
+            op for op in self.enemy_alive_players(p.id)
             if any(c["id"] == "item_buzhun" and c["uid"] not in op.blocked_card_uids for c in op.hand)
         ]
 
         def resolve_not_countered():
-            # 正常结算
-            if not eff_is_item:
+            if not eff_is_non_ability:
                 self._equip_ability(p, card)
                 self._offer_memory_return(p, card)
             else:
-                self.discard_pile.append(card)
+                self.discard_card(card)
                 self._resolve_item_effect(p, card, effective, times=2 if double_effect else 1)
                 self._trigger_after_item_played(p, card, effective=effective)
+            if self.phase in ("prepare", "shop", "action") and self.pending is None and not self.current_player.alive:
+                self._advance_to_next_player()
 
         if not counters:
             resolve_not_countered()
@@ -1879,10 +2406,18 @@ class GameEngine:
             def on_bz(res: Dict[str, Any]):
                 if res.get("choice") == "counter":
                     op.hand.remove(bz_card)
-                    self.discard_pile.append(bz_card)
+                    self.discard_card(bz_card)
+                    # V2 不准：不计入对方出牌次数，退回手牌并本回合禁打
+                    if used_play_slot:
+                        p.item_plays_used = max(0, p.item_plays_used - 1)
+                    if used_free_bandage:
+                        p.used_free_bandage_this_turn = False
+                    if used_free_xiaodao:
+                        p.free_xiaodao_remaining += 1
+                    p.played_any_card_this_turn = prev_played_any
                     p.hand.append(card)
                     p.blocked_card_uids.add(card["uid"])
-                    self.log(f"🚫 {op.name} 打出【不准】！取消了 {p.name} 的【{card['name']}】并将其退回手牌（本回合不可再打出）。", "play")
+                    self.log(f"🚫 {op.name} 打出【不准】！取消了 {p.name} 的【{card['name']}】并将其退回手牌（不计入出牌次数，本回合无法再次打出）。", "play")
                     self._trigger_after_item_played(op, bz_card, from_reaction=True)
                 else:
                     ask_counter(idx + 1)
@@ -1906,8 +2441,12 @@ class GameEngine:
         self.bump()
 
     def _equip_ability(self, p: Player, card: Dict[str, Any]):
+        if p.has_ability(card["id"]):
+            self.discard_card(card)
+            self.log(f"{p.name} 已生效同名能力【{card['name']}】，无法重复装备。")
+            return
         if p.max_abilities <= 0:
-            self.discard_pile.append(card)
+            self.discard_card(card)
             self.log(f"{p.name} 能力上限为 0，【{card['name']}】进入弃牌堆。")
             return
         if len(p.abilities) < p.max_abilities:
@@ -1919,11 +2458,11 @@ class GameEngine:
                 for idx, a in enumerate(p.abilities):
                     if a["uid"] == uid:
                         old = p.abilities.pop(idx)
-                        self.discard_pile.append(old)
+                        self.discard_card(old)
                         p.abilities.append(card)
                         self.log(f"🌟 {p.name} 用【{card['name']}】替换了旧能力【{old['name']}】！", "play")
                         return
-                self.discard_pile.append(card)
+                self.discard_card(card)
 
             self.push_pending(
                 {
@@ -1941,12 +2480,12 @@ class GameEngine:
 
     def _trigger_after_item_played(self, p: Player, real_card: Dict[str, Any], effective: Optional[Dict[str, Any]] = None, from_reaction: bool = False):
         eff = effective or real_card
-        # 返利：每次打出道具牌获得 1 金币
+        # 返利：每次打出基础/道具牌获得 1 金币
         if p.alive and p.has_ability("ability_fanli"):
             self.gain_coins(p.id, 1, reason="返利")
 
-        # 碰！：其他玩家打出道具牌时，若自己手牌中有与之相同的牌，获得之
-        for op in self.other_alive_players(p.id):
+        # 碰！：其他玩家（2v2 限敌方）打出基础/道具牌时，若自己手牌中有与之相同的牌，获得之
+        for op in self.enemy_alive_players(p.id):
             if op.has_ability("ability_peng") and any(c["id"] == eff["id"] for c in op.hand):
                 copy_card = DB.make_instance(eff["id"])
                 self.log(f"🀄 {op.name} 触发【碰！】，手牌中也有【{eff['name']}】，获得一张【{eff['name']}】！", "event")
@@ -1961,16 +2500,22 @@ class GameEngine:
         mem_cost = card.get("cost", 0) + 2
         if p.coins < mem_cost:
             return
-        # 仅当牌还在弃牌堆时可回手（道具牌）
-        if card not in self.discard_pile:
+        # 道具牌在弃牌堆中，或刚打出的基础牌也可发动回忆拿回一张
+        is_basic = DB.is_basic_card(card)
+        in_discard = card in self.item_discard or card in self.ability_discard
+        if not is_basic and not in_discard:
             return
 
         def on_mem(res: Dict[str, Any]):
-            if res.get("choice") == "yes" and p.coins >= mem_cost and card in self.discard_pile:
-                p.coins -= mem_cost
-                self.discard_pile.remove(card)
-                self.log(f"💭 {p.name} 发动【回忆】花费 {mem_cost} 金币，将【{card['name']}】收回手牌！", "play")
-                self.give_card_to_hand(p.id, card, reason="回忆")
+            if res.get("choice") == "yes" and p.coins >= mem_cost:
+                if is_basic:
+                    p.coins -= mem_cost
+                    self.log(f"💭 {p.name} 发动【回忆】花费 {mem_cost} 金币，将【{card['name']}】收回手牌！", "play")
+                    self.give_card_to_hand(p.id, DB.make_instance(card["id"]), reason="回忆")
+                elif self.remove_from_discard(card):
+                    p.coins -= mem_cost
+                    self.log(f"💭 {p.name} 发动【回忆】花费 {mem_cost} 金币，将【{card['name']}】收回手牌！", "play")
+                    self.give_card_to_hand(p.id, card, reason="回忆")
 
         self.push_pending(
             {
@@ -1988,7 +2533,6 @@ class GameEngine:
 
     # ---------------------- 道具牌具体效果实现 ----------------------
     def _resolve_item_effect(self, p: Player, real_card: Dict[str, Any], card: Dict[str, Any], times: int = 1):
-        cid = card["id"]
         is_dmg_card = DB.is_damage_item(card)
 
         def run_times(remaining: int, dmg_mult: int = 1):
@@ -1996,12 +2540,12 @@ class GameEngine:
                 return
             self._execute_single_item(p, card, dmg_mult, lambda: run_times(remaining - 1, dmg_mult))
 
-        # 巨武器大师：打出能造成伤害的道具牌时可选掷骰，1-3 翻倍，4-6 无效
+        # V2 巨武器大师：打出能造成伤害的牌时可选掷骰，4-6 伤害翻倍，1-3 无效
         if is_dmg_card and p.has_ability("ability_juwuqidashi"):
             def on_gwm(res: Dict[str, Any]):
                 if res.get("choice") == "roll":
                     def on_roll(v: int):
-                        if v <= 3:
+                        if v >= 4:
                             self.log(f"🪓 【巨武器大师】掷出 {v} 点，【{card['name']}】伤害翻倍！", "damage")
                             run_times(times, dmg_mult=2)
                         else:
@@ -2015,9 +2559,9 @@ class GameEngine:
                     "type": "choose_option",
                     "player_id": p.id,
                     "title": "🪓 发动【巨武器大师】？",
-                    "description": f"你打出了伤害牌【{card['name']}】。掷骰 1-3 伤害翻倍，4-6 此牌无效：",
+                    "description": f"你打出了伤害牌【{card['name']}】。掷骰 4-6 伤害翻倍，1-3 此牌无效：",
                     "options": [
-                        {"value": "roll", "label": "掷骰赌翻倍！"},
+                        {"value": "roll", "label": "掷骰赌翻倍（4-6翻倍 / 1-3无效）"},
                         {"value": "normal", "label": "稳定打出（不掷骰）"},
                     ],
                 },
@@ -2027,8 +2571,13 @@ class GameEngine:
         else:
             run_times(times, dmg_mult=1)
 
-    def _ask_single_target(self, p: Player, title: str, callback: Callable[[Optional[str]], None], include_self: bool = False):
-        targets = self.alive_players() if include_self else self.other_alive_players(p.id)
+    def _ask_single_target(self, p: Player, title: str, callback: Callable[[Optional[str]], None], include_self: bool = False, enemies_only: bool = True):
+        if include_self:
+            targets = self.alive_players()
+        elif enemies_only:
+            targets = self.enemy_alive_players(p.id)
+        else:
+            targets = self.other_alive_players(p.id)
         if not targets:
             callback(None)
             return
@@ -2132,11 +2681,34 @@ class GameEngine:
             next_t(0)
 
         elif cid == "item_dianju":
-            for c in list(p.hand):
-                p.hand.remove(c)
-                self.discard_pile.append(c)
-            self.log(f"🪚 {p.name} 弃置所有手牌启动【电锯】！", "damage")
-            self._ask_single_target(p, "电锯：选择目标造成 4 点伤害", lambda tid: self.deal_damage(p.id, tid, 4 * dmg_mult, "电锯", on_done=done) if tid else done())
+            # V2 电锯：弃置至少 3 张非基础道具牌，造成 3 伤害，每多弃 1 张额外 +1 伤害
+            eligible = [c for c in p.hand if DB.is_non_basic_item(c)]
+            if len(eligible) < 3:
+                self.log(f"🪚 {p.name} 手牌中非基础道具不足 3 张，【电锯】未能发动。")
+                done()
+                return
+
+            def after_disc(disc):
+                cnt = len(disc)
+                if cnt < 3:
+                    done()
+                    return
+                total_dmg = cnt * dmg_mult
+                self.log(f"🪚 {p.name} 弃置了 {cnt} 张道具牌启动【电锯】，即将造成 {total_dmg} 点伤害！", "damage")
+                self._ask_single_target(
+                    p,
+                    f"电锯：选择目标造成 {total_dmg} 点伤害",
+                    lambda tid: self.deal_damage(p.id, tid, total_dmg, "电锯", on_done=done) if tid else done(),
+                )
+
+            self._ask_discard_cards(
+                p,
+                eligible,
+                3,
+                len(eligible),
+                "【电锯】选择至少 3 张非基础道具牌弃置（弃 3 张打 3 伤，每多弃 1 张额外 +1 伤）",
+                after_disc,
+            )
 
         elif cid == "item_guanxing":
             p.stargaze_next = True
@@ -2182,7 +2754,7 @@ class GameEngine:
             self._ask_single_target(p, "刺剑：选择目标造成 2 次 1 点伤害", on_target)
 
         elif cid == "item_kuojian":
-            others = self.other_alive_players(p.id)
+            others = self.enemy_alive_players(p.id)
             if len(others) <= 2:
                 def hit(i):
                     if i >= len(others) or self.phase == "game_over":
@@ -2196,7 +2768,7 @@ class GameEngine:
         elif cid == "item_jujian":
             def on_roll(v):
                 cnt = math.ceil(v / 2)
-                others = self.other_alive_players(p.id)
+                others = self.enemy_alive_players(p.id)
                 actual = min(cnt, len(others))
                 self.log(f"🗡️ 【巨剑】掷出 {v} 点，可对 {actual} 名目标造成 {1 * dmg_mult} 点伤害！")
                 if actual >= len(others):
@@ -2390,8 +2962,6 @@ class GameEngine:
                         nxt = alive_order[(i + 1) % len(alive_order)]
                         nxt.hand.append(giving[pl.id])
                         self.log(f"🔄 {pl.name} 将 1 张手牌交给了 {nxt.name}。")
-                for pl in alive_order:
-                    self._check_hand_overflow(pl.id)
                 done()
 
             # 为每位有手牌的玩家构建专属选项（前端根据 viewer_id 过滤显示）
@@ -2421,20 +2991,19 @@ class GameEngine:
             draw_cnt = len(discarded) + 1
             for c in discarded:
                 p.hand.remove(c)
-                self.discard_pile.append(c)
+                self.discard_card(c)
             kept = 0
             for _ in range(draw_cnt):
                 nc = self.draw_shop_card()
                 if not nc:
                     break
                 if nc.get("cost", 0) > max_cost:
-                    self.discard_pile.append(nc)
+                    self.discard_card(nc)
                     self.log(f"🔀 【洗牌】摸到【{nc['name']}】（{nc['cost']}金 > 上限{max_cost}），自动弃置。")
                 else:
                     p.hand.append(nc)
                     kept += 1
             self.log(f"🔀 {p.name} 【洗牌】重摸 {draw_cnt} 张，保留了 {kept} 张价格 ≤ {max_cost} 的牌！")
-            self._check_hand_overflow(p.id)
             done()
 
         elif cid == "item_yinshuaji":
@@ -2451,14 +3020,15 @@ class GameEngine:
                     done()
                     return
                 found = None
-                for idx, c in enumerate(self.discard_pile):
-                    if c["id"] == target_card["id"]:
-                        found = self.discard_pile.pop(idx)
-                        break
-                if not found:
-                    for idx, c in enumerate(self.shop_deck):
-                        if c["id"] == target_card["id"]:
-                            found = self.shop_deck.pop(idx)
+                if DB.is_basic_card(target_card):
+                    found = DB.make_instance(target_card["id"])
+                else:
+                    for pool in (self.item_discard, self.ability_discard, self.item_deck, self.ability_deck):
+                        for idx, c in enumerate(pool):
+                            if c["id"] == target_card["id"]:
+                                found = pool.pop(idx)
+                                break
+                        if found:
                             break
                 if found:
                     self.give_card_to_hand(p.id, found, reason="印刷机复制")
@@ -2481,14 +3051,12 @@ class GameEngine:
             )
 
         elif cid == "item_suxingniantu":
-            # 从弃牌堆或商店牌堆选一张价值 <= 4 的牌（按卡牌种类去重展示，选中后从对应牌堆取出）
-            pool_map: Dict[str, Tuple[str, Dict[str, Any]]] = {}
-            for c in self.discard_pile:
-                if c.get("cost", 0) <= 4 and c["id"] not in pool_map:
-                    pool_map[c["id"]] = ("discard", c)
-            for c in self.shop_deck:
-                if c.get("cost", 0) <= 4 and c["id"] not in pool_map:
-                    pool_map[c["id"]] = ("shop", c)
+            # 从弃牌堆或商店牌堆选一张价值 <= 4 的牌
+            pool_map: Dict[str, Tuple[List[Dict[str, Any]], Dict[str, Any]]] = {}
+            for pool in (self.item_discard, self.ability_discard, self.item_deck, self.ability_deck):
+                for c in pool:
+                    if c.get("cost", 0) <= 4 and c["id"] not in pool_map:
+                        pool_map[c["id"]] = (pool, c)
             if not pool_map:
                 self.log("【塑性粘土】牌堆中没有价格 ≤ 4 的牌。")
                 done()
@@ -2500,8 +3068,7 @@ class GameEngine:
             def on_clay(res):
                 chosen_cid = res.get("choice")
                 if chosen_cid in pool_map:
-                    src_name, card_obj = pool_map[chosen_cid]
-                    src_list = self.discard_pile if src_name == "discard" else self.shop_deck
+                    src_list, card_obj = pool_map[chosen_cid]
                     if card_obj in src_list:
                         src_list.remove(card_obj)
                         self.give_card_to_hand(p.id, card_obj, reason="塑性粘土")
@@ -2522,8 +3089,8 @@ class GameEngine:
             def on_world(res):
                 ch = res.get("choice", "knives")
                 if ch == "knives":
-                    p.free_xiaodao_this_turn = True
-                    self.log(f"⏱️ 【幻世 The World！】{p.name} 本回合所有【小刀】不计入出牌次数！", "play")
+                    p.free_xiaodao_remaining = 3
+                    self.log(f"⏱️ 【幻世 The World！】{p.name} 本回合最多 3 张【小刀】不计入出牌次数！", "play")
                     done()
                 else:
                     if not p.hand:
@@ -2554,7 +3121,7 @@ class GameEngine:
                     "title": "⏱️ 幻世 [The World！]",
                     "description": "选择一项时间暂停效果：",
                     "options": [
-                        {"value": "knives", "label": "本回合所有【小刀】不计入出牌次数"},
+                        {"value": "knives", "label": "本回合最多 3 张【小刀】不计入出牌次数"},
                         {"value": "two_cards", "label": "选择 2 张手牌使其本回合不计入出牌次数", "disabled": len(p.hand) == 0},
                     ],
                 },
@@ -2563,13 +3130,14 @@ class GameEngine:
             )
 
         elif cid == "item_quxiao":
-            # 取消：将任意一张已生效的能力牌置入弃牌堆（若目标有【随从】必须优先选【随从】）
+            # 取消：将任意一张已生效的能力牌置入弃牌堆（若目标有【随从】必须优先选【随从】；2v2 优先列敌方，也可拆己方）
             opts = []
             for pl in self.alive_players():
                 if not pl.abilities:
                     continue
+                is_enemy = (pl.id != p.id) and (self.game_mode != "2v2" or pl.team != p.team)
                 suicong = [a for a in pl.abilities if a["id"] == "ability_suicong"]
-                candidates = suicong if (pl.id != p.id and suicong) else pl.abilities
+                candidates = suicong if (is_enemy and suicong) else pl.abilities
                 for a in candidates:
                     opts.append({
                         "value": f"{pl.id}:{a['uid']}",
@@ -2587,7 +3155,7 @@ class GameEngine:
                     for idx, a in enumerate(tp.abilities):
                         if a["uid"] == auid:
                             rem = tp.abilities.pop(idx)
-                            self.discard_pile.append(rem)
+                            self.discard_card(rem)
                             self.log(f"❌ {p.name} 使用【取消】，移除了 {tp.name} 的能力牌【{rem['name']}】！", "play")
                             break
                 done()
@@ -2665,13 +3233,21 @@ class GameEngine:
 
         return {
             "version": self.version,
+            "game_mode": self.game_mode,
             "turn_number": self.turn_number,
             "current_player_id": p.id,
             "phase": self.phase,
+            "shop_type": self.shop_type,
             "winner_id": self.winner_id,
-            "shop_deck_count": len(self.shop_deck),
+            "winner_team": self.winner_team,
+            "team_revived": deepcopy(self.team_revived),
+            "item_deck_count": len(self.item_deck),
+            "ability_deck_count": len(self.ability_deck),
+            "shop_deck_count": len(self.item_deck) + len(self.ability_deck),
             "event_deck_count": len(self.event_deck),
-            "discard_count": len(self.discard_pile),
+            "discard_count": len(self.item_discard) + len(self.ability_discard),
+            "basic_bought_total": p.basic_bought_total,
+            "basic_bought_limit": 3,
             "current_event": deepcopy(self.current_event),
             "shop_items": shop_view,
             "last_dice": deepcopy(self.last_dice),

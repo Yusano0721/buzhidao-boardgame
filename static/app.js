@@ -58,9 +58,34 @@
       prepare: "准备阶段",
       shop: "商店采购",
       action: "行动阶段",
+      ghost: "幽灵回合",
       game_over: "游戏结束",
     };
     return map[phase] || phase;
+  }
+
+  function selectedGameMode() {
+    const active = document.querySelector("#gameRuleMode .seg.active");
+    return active ? active.dataset.val : "ffa";
+  }
+
+  const BASIC_IDS = new Set(["item_xiaodao", "item_bengdai", "item_hujia"]);
+  const DAMAGE_IDS = new Set([
+    "item_xiaodao", "item_zhadan", "item_dianju", "item_yishibishou",
+    "item_shuangrenjujian", "item_kexuelao", "item_lunpandu",
+    "item_wangzhesangzhong", "item_cijian", "item_jujian",
+    "item_pindian", "item_caiquan", "item_kuojian", "item_shuangrenjian",
+  ]);
+
+  function detectCardRole(card) {
+    if (card.category === "basic" || BASIC_IDS.has(card.id)) return "basic";
+    if (card.category === "ability") return "ability";
+    const t = `${card.name || ""} ${card.effect || ""}`;
+    if (/不准|取消|乐不思蜀|语出惊人|灌铅/.test(t)) return "reaction";
+    if (DAMAGE_IDS.has(card.id)) return "attack";
+    if (/护甲|盾|烟雾|沙防/.test(t)) return "defense";
+    if (/恢复|生命|治疗/.test(t)) return "heal";
+    return "economy";
   }
 
   // ============ 大厅事件绑定 ============
@@ -86,13 +111,15 @@
     $("btnStartSolo").addEventListener("click", async () => {
       const name = $("soloName").value.trim() || "冒险者";
       const aiCount = parseInt(document.querySelector("#soloAiCount .seg.active").dataset.val, 10);
-      const res = await api("/api/rooms", "POST", { mode: "solo", name, ai_count: aiCount });
+      const gameMode = selectedGameMode();
+      const res = await api("/api/rooms", "POST", { mode: "solo", name, ai_count: aiCount, game_mode: gameMode });
       if (res.ok) enterRoom(res.room_id, res.player_id, "solo");
     });
 
     $("btnStartHotseat").addEventListener("click", async () => {
       const raw = $("hotseatNames").value.trim();
       const names = raw.split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean);
+      const gameMode = selectedGameMode();
       if (names.length < 2) {
         showToast("热座模式请至少输入 2 名真人玩家（用逗号分隔）");
         return;
@@ -103,13 +130,15 @@
         mode: "hotseat",
         hotseat_names: names.slice(0, 4),
         ai_count: aiCount,
+        game_mode: gameMode,
       });
       if (res.ok) enterRoom(res.room_id, res.player_id, "hotseat");
     });
 
     $("btnCreateOnline").addEventListener("click", async () => {
       const name = $("onlineHostName").value.trim() || "房主";
-      const res = await api("/api/rooms", "POST", { mode: "online", name });
+      const gameMode = selectedGameMode();
+      const res = await api("/api/rooms", "POST", { mode: "online", name, game_mode: gameMode });
       if (res.ok) enterRoom(res.room_id, res.player_id, "online");
     });
 
@@ -273,9 +302,12 @@
     const me = gs.players.find((p) => p.id === myId) || gs.players[0];
     const cur = gs.players.find((p) => p.id === gs.current_player_id);
 
-    $("lblTurnPhase").textContent = `第 ${gs.turn_number} 回合 · ${cur ? cur.name : ""} · ${phaseLabel(gs.phase)}`;
+    const modeBadge = gs.game_mode === "2v2" ? "【2v2】" : "【大乱斗】";
+    $("lblTurnPhase").textContent = `${modeBadge} 第 ${gs.turn_number} 回合 · ${cur ? cur.name : ""} · ${phaseLabel(gs.phase)}`;
     $("cntEventDeck").textContent = gs.event_deck_count;
-    $("cntShopDeck").textContent = gs.shop_deck_count;
+    if ($("cntItemDeck")) $("cntItemDeck").textContent = gs.item_deck_count ?? gs.shop_deck_count;
+    if ($("cntAbilityDeck")) $("cntAbilityDeck").textContent = gs.ability_deck_count ?? 0;
+    if ($("cntShopDeck")) $("cntShopDeck").textContent = gs.shop_deck_count;
     $("cntDiscard").textContent = gs.discard_count;
 
     // 骰子小部件
@@ -301,10 +333,15 @@
     }
     const list = $("waitSeatList");
     list.innerHTML = "";
+    const is2v2 = snap.game_mode === "2v2";
     snap.seats.forEach((s, idx) => {
       const div = document.createElement("div");
       div.className = "seat-chip";
+      const teamBadge = is2v2
+        ? `<span class="badge ${s.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${s.team === "blue" ? "蓝队" : "红队"}</span>`
+        : "";
       div.innerHTML = `
+        ${teamBadge}
         <span class="badge ${s.is_ai ? "badge-ai" : "badge-turn"}">${s.is_ai ? "AI 机器人" : `席位 ${idx + 1}`}</span>
         <strong>${escapeHtml(s.name)}</strong>
         ${s.id === state.playerId ? '<small style="color:#8c6725;">（你）</small>' : ""}
@@ -312,18 +349,30 @@
       list.appendChild(div);
     });
     $("btnWaitAddAi").disabled = snap.seats.length >= 4;
-    $("btnWaitStart").disabled = snap.seats.length < 2;
+    $("btnWaitStart").disabled = is2v2 ? snap.seats.length !== 4 : snap.seats.length < 2;
   }
 
   function renderOpponents(gs, myId) {
     const row = $("opponentsRow");
     row.innerHTML = "";
+    const me = gs.players.find((p) => p.id === myId);
+    const canWhipBase =
+      gs.game_mode !== "2v2" &&
+      gs.current_player_id === myId &&
+      gs.phase === "action" &&
+      !gs.pending &&
+      me &&
+      me.alive &&
+      !(me.flags && me.flags.used_corpse_whip_this_turn) &&
+      (me.hand || []).some((c) => DAMAGE_IDS.has(c.id));
+
     gs.players
       .filter((p) => p.id !== myId)
       .forEach((p) => {
         const isTurn = p.id === gs.current_player_id && gs.phase !== "game_over";
+        const teamCls = p.team ? `team-${p.team}` : "";
         const card = document.createElement("div");
-        card.className = `opponent-card ${isTurn ? "active-turn" : ""} ${!p.alive ? "dead" : ""}`;
+        card.className = `opponent-card ${teamCls} ${isTurn ? "active-turn" : ""} ${!p.alive ? "dead" : ""}`;
 
         const flagsHtml = renderFlags(p.flags);
         const abHtml = p.abilities
@@ -332,29 +381,47 @@
               `<span class="ability-tag" data-zoom-img="${escapeAttr(a.image)}" data-zoom-title="${escapeAttr(a.name)}" data-zoom-desc="${escapeAttr(a.effect)}">✨ ${escapeHtml(a.name)}</span>`
           )
           .join("");
+        const teamBadge = p.team
+          ? `<span class="badge ${p.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${p.team === "blue" ? "蓝队" : "红队"}${me && me.team === p.team ? "·队友" : ""}</span>`
+          : "";
+
+        let deadRow = "";
+        if (!p.alive && gs.game_mode !== "2v2") {
+          const sil = (p.flags && p.flags.ghost_silenced_turns) || 0;
+          const ghostInfo = sil > 0 ? `🪦 鞭尸压制中（剩 ${sil} 回合）` : "👻 幽灵活跃（5-6 袭击）";
+          deadRow = `
+            <div class="whip-row">
+              <span>${ghostInfo}</span>
+              ${canWhipBase ? `<button class="btn-whip" data-whip-pid="${escapeAttr(p.id)}" title="弃置 1 张带伤害的牌（不计入出牌次数）压制该幽灵 2 回合">🗡️ 鞭尸</button>` : ""}
+            </div>
+          `;
+        } else if (!p.alive && gs.game_mode === "2v2") {
+          deadRow = `<div class="whip-row"><span>✨ 能力牌已冻结，队友可跳回合复活（每队限1次）</span></div>`;
+        }
 
         card.innerHTML = `
           <div class="opp-head">
             <div class="opp-name">
               ${BZUI.avatar(p)}${escapeHtml(p.name)}
+              ${teamBadge}
               ${p.is_ai ? '<span class="badge badge-ai">AI</span>' : ""}
               ${isTurn ? '<span class="badge badge-turn">回合中</span>' : ""}
               ${!p.alive ? '<span class="badge badge-dead">已阵亡</span>' : ""}
             </div>
-            <span class="stat-hand">🃏 ${p.hand_count}/5</span>
+            <span class="stat-hand">🃏 ${p.hand_count}</span>
           </div>
-          <div class="bz-stat-wrap">${BZUI.oppStats(p)}
-
-
-
-          </div>
+          <div class="bz-stat-wrap">${BZUI.oppStats(p)}</div>
           <div class="mini-abilities">${abHtml || '<span style="font-size:11px;color:#8a7a66;">无生效能力</span>'}${flagsHtml}</div>
+          ${deadRow}
         `;
         row.appendChild(card);
       });
 
     row.querySelectorAll("[data-zoom-img]").forEach((el) => {
       el.addEventListener("click", () => openCardPreview(el.dataset.zoomTitle, el.dataset.zoomImg, el.dataset.zoomDesc));
+    });
+    row.querySelectorAll("[data-whip-pid]").forEach((btn) => {
+      btn.addEventListener("click", () => sendAction("corpse_whip", { target_pid: btn.dataset.whipPid }));
     });
   }
 
@@ -364,6 +431,8 @@
     if (f.smoke_prevent > 0) tags.push(`🐉烟雾×${f.smoke_prevent}`);
     if (f.sharp_bonus > 0) tags.push(`🔪磨刀+${f.sharp_bonus}`);
     if (f.debt_due > 0) tags.push(`🏦借贷×${f.debt_due}`);
+    if (f.chocolate_tokens > 0) tags.push(`🍫巧克力×${f.chocolate_tokens}`);
+    if (f.free_xiaodao_remaining > 0) tags.push(`⏱️免费小刀×${f.free_xiaodao_remaining}`);
     if (f.skip_action_next || f.skip_action_this_turn) tags.push(`🚫跳过行动`);
     if (f.stargaze_next) tags.push(`🔭观星`);
     if (f.temp_hp_loss > 0) tags.push(`⏳临命-${f.temp_hp_loss}`);
@@ -379,10 +448,18 @@
 
     if (gs.phase === "game_over") {
       const winner = gs.players.find((p) => p.id === gs.winner_id);
+      let winText = "全员阵亡 · 平局！";
+      if (gs.game_mode === "2v2" && gs.winner_team) {
+        const teamName = gs.winner_team === "red" ? "🔴 红队" : "🔵 蓝队";
+        const mates = gs.players.filter((p) => p.team === gs.winner_team).map((p) => p.name).join(" & ");
+        winText = `${teamName}（${escapeHtml(mates)}）获得 2v2 胜利！`;
+      } else if (winner) {
+        winText = `${escapeHtml(winner.name)} 获得最终胜利！`;
+      }
       stage.innerHTML = `
         <div class="center-text" style="padding: 20px 10px;">
           <div class="hero-ornament">🏆 对局结算 🏆</div>
-          <h2 style="font-size:28px;margin:8px 0;">${winner ? `${escapeHtml(winner.name)} 获得最终胜利！` : "全员阵亡 · 平局！"}</h2>
+          <h2 style="font-size:28px;margin:8px 0;">${winText}</h2>
           <p class="hero-desc">本局共进行了 ${gs.turn_number} 个回合。</p>
           <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
             <button class="btn btn-primary btn-lg" id="btnRestartGame">🔄 再来一局</button>
@@ -396,10 +473,14 @@
     }
 
     if (gs.phase === "shop") {
-      const hasRefresh = me.abilities.some((a) => a.id === "ability_shuaxin") && !me.flags.used_refresh_this_turn && me.coins >= 2;
+      const isBasicShop = gs.shop_type === "basic";
+      const hasRefresh = !isBasicShop && me.abilities.some((a) => a.id === "ability_shuaxin") && !me.flags.used_refresh_this_turn && me.coins >= 2;
+      const shopTitle = isBasicShop
+        ? `🧰 基础商店（${escapeHtml(cur.name)} · 已购 ${gs.basic_bought_total || 0}/${gs.basic_bought_limit || 3}，同名本回合递增加价）`
+        : `🏪 随机商店（${escapeHtml(cur.name)} 正在挑选 · 3道具+1能力）`;
       stage.innerHTML = `
         <div class="stage-header">
-          <div class="stage-title">🏪 商店采购（${escapeHtml(cur.name)} 正在挑选商品）</div>
+          <div class="stage-title">${shopTitle}</div>
           ${
             isMyTurn
               ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -414,19 +495,40 @@
       const grid = $("shopGrid");
       gs.shop_items.forEach((entry) => {
         const canBuy = isMyTurn && !entry.sold && me.coins >= entry.effective_price && !gs.pending;
+        const wrap = document.createElement("div");
+        wrap.className = "shop-card-wrap";
         const el = createCardElement(entry.card, {
           playable: canBuy,
           sold: entry.sold,
           overridePrice: entry.effective_price,
-          discounted: entry.effective_price < entry.card.cost,
+          discounted: !isBasicShop && entry.effective_price < entry.card.cost,
           onClick: () => {
             if (canBuy) sendAction("shop_buy", { card_uid: entry.card.uid });
           },
         });
-        grid.appendChild(el);
+        wrap.appendChild(el);
+        if (isBasicShop) {
+          const note = document.createElement("div");
+          note.className = "basic-price-note";
+          const step = entry.card.id === "item_bengdai" ? 2 : 1;
+          note.textContent = entry.sold ? "已达单次 3 张上限" : `当前 ${entry.effective_price} 金 · 买后 +${step} 金`;
+          wrap.appendChild(note);
+        }
+        grid.appendChild(wrap);
       });
       if ($("btnShopRefresh")) $("btnShopRefresh").addEventListener("click", () => sendAction("shop_refresh"));
       if ($("btnShopClose")) $("btnShopClose").addEventListener("click", () => sendAction("shop_close"));
+      return;
+    }
+
+    if (gs.phase === "ghost") {
+      stage.innerHTML = `
+        <div class="center-text" style="padding: 32px 14px;">
+          <div class="hero-ornament">👻 大乱斗幽灵回合</div>
+          <h3 style="margin:8px 0;">${escapeHtml(cur ? cur.name : "")} 正在尝试幽灵袭击</h3>
+          <p class="hero-desc">掷出 5 或 6 点可对任意一名存活玩家造成 1 点伤害。</p>
+        </div>
+      `;
       return;
     }
 
@@ -478,7 +580,8 @@
         const earnAmt = me.abilities.some((a) => a.id === "ability_zili") ? 4 : 2;
         actionBtns = `
           <button class="btn btn-primary" id="btnPrepEarn">💰 赚钱 (+${earnAmt}金)</button>
-          <button class="btn btn-secondary" id="btnPrepShop">🏪 打开商店</button>
+          <button class="btn btn-secondary" id="btnPrepShop">🏪 随机商店 (3+1)</button>
+          <button class="btn btn-secondary" id="btnPrepBasicShop">🧰 基础商店 (限3张)</button>
         `;
       } else if (gs.phase === "action") {
         const earnAmt = me.abilities.some((a) => a.id === "ability_zili") ? 4 : 2;
@@ -524,7 +627,7 @@
           <div id="myAbilitiesList"></div>
         </div>
         <div class="hand-zone">
-          <div class="zone-label">🃏 我的手牌 (${me.hand.length}/5) — ${isMyTurn && (gs.phase === "action" || gs.phase === "shop") ? "点击亮边卡牌即可打出" : "等待出牌时机"}</div>
+          <div class="zone-label">🃏 我的手牌 (${me.hand.length} · 回合末上限 5 张) — ${isMyTurn && (gs.phase === "action" || gs.phase === "shop") ? "点击亮边卡牌即可打出" : "等待出牌时机"}</div>
           <div class="hand-cards" id="myHandCards"></div>
         </div>
       </div>
@@ -533,6 +636,7 @@
     // 绑定按钮
     if ($("btnPrepEarn")) $("btnPrepEarn").addEventListener("click", () => sendAction("prepare_earn"));
     if ($("btnPrepShop")) $("btnPrepShop").addEventListener("click", () => sendAction("prepare_shop"));
+    if ($("btnPrepBasicShop")) $("btnPrepBasicShop").addEventListener("click", () => sendAction("prepare_basic_shop"));
     if ($("btnActEarn")) $("btnActEarn").addEventListener("click", () => sendAction("action_earn"));
     if ($("btnEndAction")) $("btnEndAction").addEventListener("click", () => sendAction("end_action"));
     if ($("btnActHaste")) $("btnActHaste").addEventListener("click", () => sendAction("active_ability", { ability_key: "haste" }));
@@ -577,20 +681,29 @@
     const f = me.flags || {};
     if ((f.blocked_card_uids || []).includes(c.uid)) return false;
     if (gs.phase === "shop") {
-      return c.id === "item_jiedai" || c.id === "item_zhekouquan";
+      if (c.id === "item_jiedai") return true;
+      if (c.id === "item_zhekouquan") return gs.shop_type !== "basic";
+      return false;
     }
     if (gs.phase !== "action") return false;
-    if (c.category === "ability") return me.max_abilities > 0 || f.alien_mod;
+    if (c.category === "ability") {
+      const hasDup = (me.abilities || []).some((a) => a.id === c.id);
+      return ((me.max_abilities > 0 && !hasDup) || f.alien_mod);
+    }
     if (["item_buzhun", "item_guanqiantouzi", "item_yuchujingren", "item_jiedai", "item_zhekouquan"].includes(c.id)) {
       return false;
     }
-    if (c.id === "item_dianju" && me.hand.length < 5) return false;
+    if (c.id === "item_dianju") {
+      const otherNonBasic = (me.hand || []).filter((x) => x.uid !== c.uid && x.category === "item" && !BASIC_IDS.has(x.id));
+      if (otherNonBasic.length < 3) return false;
+    }
     if (["item_mofangzhe", "item_yinshuaji", "item_jiqvshengming"].includes(c.id) && me.hand.length < 2) return false;
 
-    const freeIds = ["item_bengdai", "item_shafang", "item_dubo", "item_neihejiasu"];
+    const freeIds = ["item_shafang", "item_dubo", "item_neihejiasu"];
     const isFree =
       freeIds.includes(c.id) ||
-      (c.id === "item_xiaodao" && f.free_xiaodao_this_turn) ||
+      (c.id === "item_bengdai" && !f.used_free_bandage_this_turn) ||
+      (c.id === "item_xiaodao" && (f.free_xiaodao_remaining || 0) > 0) ||
       (f.free_card_uids || []).includes(c.uid);
     if (!isFree && f.item_plays_used >= f.item_plays_limit) return false;
     return true;
@@ -599,7 +712,9 @@
   function createCardElement(card, opts = {}) {
     const div = document.createElement("div");
     const isAbility = card.category === "ability";
-    div.className = `game-card ${isAbility ? "type-ability" : "type-item"} ${state.useRawCardArt ? "raw-mode" : ""} ${opts.playable ? "playable" : ""} ${opts.disabled ? "disabled-card" : ""} ${opts.sold ? "sold-card" : ""}`;
+    const isBasic = card.category === "basic" || BASIC_IDS.has(card.id);
+    const role = detectCardRole(card);
+    div.className = `game-card ${isAbility ? "type-ability" : isBasic ? "type-basic" : "type-item"} role-${role} ${state.useRawCardArt ? "raw-mode" : ""} ${opts.playable ? "playable" : ""} ${opts.disabled ? "disabled-card" : ""} ${opts.sold ? "sold-card" : ""}`;
 
     const displayPrice = opts.overridePrice !== undefined ? opts.overridePrice : card.cost;
     const priceHtml = opts.discounted
@@ -619,7 +734,7 @@
         <div class="card-art-slot">${cardIcon(card)}</div>
         <div class="card-effect-text">${escapeHtml(card.effect)}</div>
         <div class="card-footer">
-          <span class="card-type-badge">${isAbility ? "能力" : "道具"}</span>
+          <span class="card-type-badge">${isAbility ? "能力" : isBasic ? "基础" : "道具"}</span>
           <span class="card-cost-circle ${opts.discounted ? "discounted" : ""}">${priceHtml}</span>
         </div>
       `;
@@ -838,25 +953,28 @@
   }
 
   function openRulesModal() {
-    $("infoModalTitle").textContent = "📖 《不知道》卡牌对战游戏规则说明书";
+    $("infoModalTitle").textContent = "📖 《不知道》V2 卡牌对战规则说明书";
     $("infoModalContent").innerHTML = `
       <div class="rules-prose">
-        <h4>一、游戏目标</h4>
-        <p>成为场上唯一存活的玩家，即获得最终胜利。</p>
-        <h4>二、初始状态</h4>
+        <h4>一、两种对战模式</h4>
         <ul>
-          <li>每位玩家初始 <strong>6 点生命</strong>（上限 6）、<strong>0 点护甲</strong>（初始上限 2，特殊效果最高可扩至 4）、<strong>3 枚金币</strong>。</li>
-          <li>玩家手牌上限为 <strong>5 张</strong>，超限时必须选择手牌替换弃置。</li>
-          <li>每位玩家同时最多生效 <strong>2 张能力牌</strong>（祭坛可提升上限）。</li>
+          <li><strong>⚔️ 大乱斗模式（2~4人）</strong>：最后唯一存活者获胜。阵亡玩家化为幽灵，轮到自己回合可掷一次骰（5-6 点对任意存活玩家造成 1 点伤害）；存活玩家每回合行动阶段可额外弃 1 张带伤害的牌（不计入出牌次数）对死亡玩家<strong>鞭尸</strong>，压制其接下来 2 个幽灵回合无法攻击。</li>
+          <li><strong>🛡️ 2v2 组队模式（4人）</strong>：红蓝两队交错落座，击倒敌方全员获胜。每队整局限 <strong>1 次复活</strong>：存活队友可在回合最开始选择跳过自身一整个回合，以 <strong>2 生命、5 金币、保留原生效能力牌</strong> 复活队友。</li>
         </ul>
-        <h4>三、回合流程</h4>
+        <h4>二、初始状态与上限</h4>
         <ul>
-          <li><strong>1. 起始阶段</strong>：摸取 1 张事件牌并立即触发效果；随后获得 1 枚固定金币收入。</li>
-          <li><strong>2. 准备阶段</strong>（二选一）：① <strong>赚钱</strong>（获得 2 金币）；② <strong>打开商店</strong>（展示 3 张商店牌并自由购买）。</li>
-          <li><strong>3. 行动阶段</strong>（二选一）：① <strong>赚钱</strong>（获得 2 金币）；② <strong>出牌</strong>（每回合限打 1 张道具牌，能力牌及标注“不计入出牌次数”的牌不占用上限）。</li>
+          <li>每位玩家初始 <strong>6 点生命</strong>（上限 6）、<strong>0 点护甲</strong>（初始上限 2，最高 4）、<strong>5 枚金币</strong>。</li>
+          <li>手牌上限改为 <strong>回合结束时结算</strong>（最多保留 5 张，回合内可暂时超过）。</li>
+          <li>同时最多生效 <strong>2 张能力牌</strong>（【祭坛】可扩至 3 张），同名能力牌不可重复装备。</li>
+        </ul>
+        <h4>三、回合流程与双商店</h4>
+        <ul>
+          <li><strong>1. 起始阶段</strong>：摸取 1 张事件牌并结算；随后获得 1 金币固定收入（【自立】除外）。</li>
+          <li><strong>2. 准备阶段（三选一）</strong>：① <strong>赚钱</strong>（+2金）；② <strong>随机商店</strong>（固定展示 <strong>3 道具 + 1 能力</strong>，能力牌每种 2 张）；③ <strong>基础商店</strong>（购买小刀/护甲/绷带，每次限买 3 张，同名牌本回合每买 1 张递增涨价：小刀/护甲 +1 金，绷带 +2 金；基础牌用完回货架不进弃牌堆）。</li>
+          <li><strong>3. 行动阶段（二选一）</strong>：① <strong>赚钱</strong>（+2金）；② <strong>出牌</strong>（每回合限打 1 张非能力牌；能力牌、每回合第一张绷带及标注“不计入出牌次数”的牌不占上限）。</li>
         </ul>
         <h4>四、伤害与护甲</h4>
-        <p>每 1 点护甲抵挡 1 点伤害并在抵挡后消耗；标注“失去生命”的效果直接扣除生命值。生命值降至 0 时玩家阵亡退出游戏。若卡牌文字效果与基本规则冲突，以卡牌说明为准。</p>
+        <p>每 1 点护甲抵挡 1 点伤害并在抵挡后消耗；标注“失去生命”的效果直接扣除生命值。若卡牌文字效果与基本规则冲突，以卡牌说明为准。</p>
       </div>
     `;
     $("infoModal").style.display = "flex";

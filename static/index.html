@@ -25,6 +25,7 @@
         <button class="btn btn-ghost btn-sm" id="btnToggleCardStyle" title="在高清羊皮纸卡面和原版 PNG 卡面间切换">
           🎨 卡面：高清羊皮纸
         </button>
+        <a class="btn btn-ghost btn-sm" href="/editor" target="_blank" style="text-decoration:none;">🛠️ 卡面编辑器</a>
         <button class="btn btn-ghost btn-sm" id="btnOpenCatalog">📚 卡牌图鉴</button>
         <button class="btn btn-ghost btn-sm" id="btnOpenRules">📖 规则书</button>
         <button class="btn btn-ghost btn-sm" id="btnLeaveGame" style="display:none;">🚪 返回大厅</button>
@@ -37,8 +38,16 @@
         <div class="hero-fan" aria-hidden="true"><img src="/static/cards/abilities/加速术.png" alt="" /><img src="/static/cards/items/牌背.png" alt="" /><img src="/static/cards/items/10%20%20小刀.png" alt="" /></div><div class="hero-ornament">❖ 复古策略 · 随机事件 · 心理博弈 ❖</div>
         <h1>《不知道》卡牌对战</h1>
         <p class="hero-desc">
-          6 点生命、0 点护甲、3 枚金币起手。每回合翻开命运事件，权衡攒钱与开店采购，组合道具与能力牌，成为场上最后存活的赢家！
+          6 点生命、0 点护甲、5 枚金币起手。每回合翻开命运事件，权衡攒钱、随机商店（3道具+1能力）与基础商店，支持大乱斗（幽灵+鞭尸）与 2v2 组队复活！
         </p>
+
+        <div class="form-row" style="margin-bottom:14px;">
+          <label>对战规则模式</label>
+          <div class="seg-group" id="gameRuleMode">
+            <button class="seg active" data-val="ffa">⚔️ 大乱斗（2~4人 · 幽灵与鞭尸）</button>
+            <button class="seg" data-val="2v2">🛡️ 2v2 组队（4人 · 跳回合复活）</button>
+          </div>
+        </div>
 
         <div class="mode-tabs">
           <button class="mode-tab active" data-mode="solo">🤖 人机对战</button>
@@ -133,8 +142,11 @@
             <div class="deck-meta">事件牌堆 <strong id="cntEventDeck">30</strong></div>
           </div>
           <div class="deck-box">
-            <img src="/static/cards/items/牌背.png" alt="商店牌堆" class="deck-img" />
-            <div class="deck-meta">商店牌堆 <strong id="cntShopDeck">0</strong></div>
+            <img src="/static/cards/items/牌背.png" alt="道具牌堆" class="deck-img" />
+            <div class="deck-meta">道具牌堆 <strong id="cntItemDeck">0</strong></div>
+          </div>
+          <div class="deck-box small">
+            <div class="deck-meta">能力牌堆 <strong id="cntAbilityDeck">0</strong></div>
           </div>
           <div class="deck-box small">
             <div class="deck-meta">弃牌堆 <strong id="cntDiscard">0</strong></div>
@@ -189,6 +201,6 @@
   <!-- Toast 提示 -->
   <div id="toast" class="toast"></div>
 
-  <script src="/static/ui_helpers.js?v=3"></script><script src="/static/app.js?v=3"></script>
+  <script src="/static/ui_helpers.js?v=4"></script><script src="/static/app.js?v=4"></script>
 </body>
 </html>

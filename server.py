@@ -1,8 +1,10 @@
+import base64
 import json
 import mimetypes
 import os
 import queue
 import random
+import re
 import socket
 import string
 import threading
@@ -12,11 +14,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional
 
 from game.ai import AI
-from game.cards import DB
+from game.cards import DB, DATA_DIR
 from game.engine import GameEngine
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
+CARDS_DIR = os.path.join(STATIC_DIR, "cards")
 
 AI_NAMES = ["冷面赌徒·AI", "酒馆老板·AI", "炼金术士·AI", "神秘旅人·AI"]
 
@@ -33,21 +36,24 @@ def get_lan_ip() -> str:
 
 
 class Room:
-    def __init__(self, room_id: str, mode: str = "solo"):
+    def __init__(self, room_id: str, mode: str = "solo", game_mode: str = "ffa"):
         self.room_id = room_id
         self.mode = mode  # "solo" (人机), "hotseat" (本地热座), "online" (联机房间)
+        self.game_mode = "2v2" if game_mode == "2v2" else "ffa"
         self.created_at = time.time()
         self.lock = threading.RLock()
-        self.seats: List[Dict[str, Any]] = []  # [{"id": "p1", "name": "...", "is_ai": False, "token": "..."}]
+        self.seats: List[Dict[str, Any]] = []
         self.engine: Optional[GameEngine] = None
         self.subscribers: List[queue.Queue] = []
         self._ai_running = False
 
     def add_seat(self, name: str, is_ai: bool = False) -> Dict[str, Any]:
         with self.lock:
-            pid = f"p{len(self.seats) + 1}"
+            idx = len(self.seats)
+            pid = f"p{idx + 1}"
             token = "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
-            seat = {"id": pid, "name": name.strip() or f"玩家{len(self.seats)+1}", "is_ai": is_ai, "token": token}
+            team = ("red" if idx % 2 == 0 else "blue") if self.game_mode == "2v2" else None
+            seat = {"id": pid, "name": name.strip() or f"玩家{idx+1}", "is_ai": is_ai, "token": token, "team": team}
             self.seats.append(seat)
             self.broadcast()
             return seat
@@ -61,18 +67,22 @@ class Room:
 
     def start_game(self) -> Dict[str, Any]:
         with self.lock:
+            if self.game_mode == "2v2" and len(self.seats) != 4:
+                return {"ok": False, "error": "2v2 组队模式需要正好 4 名玩家（可添加 AI 补位）"}
             if len(self.seats) < 2:
                 return {"ok": False, "error": "至少需要 2 名玩家才能开始游戏"}
-            self.engine = GameEngine(self.seats)
+            self.engine = GameEngine(self.seats, game_mode=self.game_mode)
             self.broadcast()
             self._schedule_ai()
             return {"ok": True}
 
     def restart_game(self) -> Dict[str, Any]:
         with self.lock:
+            if self.game_mode == "2v2" and len(self.seats) != 4:
+                return {"ok": False, "error": "2v2 模式需要 4 名玩家"}
             if len(self.seats) < 2:
                 return {"ok": False, "error": "玩家不足"}
-            self.engine = GameEngine(self.seats)
+            self.engine = GameEngine(self.seats, game_mode=self.game_mode)
             self.broadcast()
             self._schedule_ai()
             return {"ok": True}
@@ -135,8 +145,9 @@ class Room:
             return {
                 "room_id": self.room_id,
                 "mode": self.mode,
+                "game_mode": self.game_mode,
                 "started": self.engine is not None,
-                "seats": [{"id": s["id"], "name": s["name"], "is_ai": s["is_ai"]} for s in self.seats],
+                "seats": [{"id": s["id"], "name": s["name"], "is_ai": s["is_ai"], "team": s.get("team")} for s in self.seats],
                 "viewer_id": effective_viewer,
                 "state": self.engine.to_state_dict(viewer_id=effective_viewer) if self.engine else None,
             }
@@ -168,18 +179,20 @@ class RoomManager:
         self.lock = threading.RLock()
         self.rooms: Dict[str, Room] = {}
 
-    def create_room(self, mode: str, host_name: str, ai_count: int = 1, hotseat_names: Optional[List[str]] = None) -> Dict[str, Any]:
+    def create_room(self, mode: str, host_name: str, ai_count: int = 1, hotseat_names: Optional[List[str]] = None, game_mode: str = "ffa") -> Dict[str, Any]:
         with self.lock:
             while True:
                 rid = "".join(random.choices(string.ascii_uppercase + string.digits, k=4))
                 if rid not in self.rooms:
                     break
-            room = Room(rid, mode=mode)
+            gmode = "2v2" if game_mode == "2v2" else "ffa"
+            room = Room(rid, mode=mode, game_mode=gmode)
             self.rooms[rid] = room
 
             if mode == "solo":
                 host = room.add_seat(host_name or "玩家1", is_ai=False)
-                for i in range(max(1, min(3, ai_count))):
+                need_ai = 3 if gmode == "2v2" else max(1, min(3, ai_count))
+                for i in range(need_ai):
                     room.add_seat(AI_NAMES[i % len(AI_NAMES)], is_ai=True)
                 room.start_game()
                 return {"ok": True, "room_id": rid, "player_id": host["id"], "token": host["token"]}
@@ -191,7 +204,8 @@ class RoomManager:
                     s = room.add_seat(nm or f"玩家{i+1}", is_ai=False)
                     if first is None:
                         first = s
-                for i in range(max(0, min(4 - len(room.seats), ai_count))):
+                need_ai = max(0, 4 - len(room.seats)) if gmode == "2v2" else max(0, min(4 - len(room.seats), ai_count))
+                for i in range(need_ai):
                     room.add_seat(AI_NAMES[i % len(AI_NAMES)], is_ai=True)
                 room.start_game()
                 return {"ok": True, "room_id": rid, "player_id": first["id"], "token": first["token"]}
@@ -274,6 +288,13 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
         # 静态文件服务
         if path == "/" or path == "":
             rel_path = "index.html"
+        elif path == "/editor/":
+            self.send_response(302)
+            self.send_header("Location", "/editor")
+            self.end_headers()
+            return
+        elif path == "/editor":
+            rel_path = "editor.html"
         elif path.startswith("/static/"):
             rel_path = path[len("/static/"):]
         else:
@@ -336,12 +357,114 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         body = self._read_json()
 
+        if path == "/api/editor/save_card_image":
+            folder_map = {
+                "item": "items",
+                "items": "items",
+                "basic": "items",
+                "ability": "abilities",
+                "abilities": "abilities",
+                "event": "events",
+                "events": "events",
+                "back": "backs",
+                "backs": "backs",
+            }
+            cat = str(body.get("category", "items")).lower()
+            folder = folder_map.get(cat, "items")
+            raw_name = str(body.get("filename", "")).strip()
+            data_url = str(body.get("data_url", ""))
+            if not raw_name or not data_url.startswith("data:image/png;base64,"):
+                self._send_json({"ok": False, "error": "缺少有效文件名或 PNG 图像数据"}, 400)
+                return
+            safe_name = os.path.basename(raw_name).replace("\\", "").replace("/", "")
+            safe_name = re.sub(r'[<>:"|?*]', "_", safe_name)
+            if not safe_name.lower().endswith(".png"):
+                safe_name += ".png"
+            target_dir = os.path.normpath(os.path.join(CARDS_DIR, folder))
+            target_path = os.path.normpath(os.path.join(target_dir, safe_name))
+            if not target_path.startswith(os.path.normpath(CARDS_DIR)):
+                self._send_json({"ok": False, "error": "非法保存路径"}, 400)
+                return
+            try:
+                os.makedirs(target_dir, exist_ok=True)
+                img_bytes = base64.b64decode(data_url.split(",", 1)[1])
+                with open(target_path, "wb") as f:
+                    f.write(img_bytes)
+                self._send_json({
+                    "ok": True,
+                    "path": f"/static/cards/{folder}/{safe_name}",
+                    "file": safe_name,
+                })
+            except Exception as e:
+                self._send_json({"ok": False, "error": f"保存图片失败：{e}"}, 500)
+            return
+
+        if path == "/api/editor/save_catalog":
+            try:
+                items = body.get("items")
+                abilities = body.get("abilities")
+                events = body.get("events")
+                if not isinstance(items, list) or not isinstance(abilities, list) or not isinstance(events, list):
+                    self._send_json({"ok": False, "error": "数据格式不正确，需要 items / abilities / events 数组"}, 400)
+                    return
+
+                def clean_card(c: Dict[str, Any], default_cat: str) -> Dict[str, Any]:
+                    out = {k: v for k, v in c.items() if k not in ("image", "uid", "category")}
+                    if default_cat == "item" and "type" not in out:
+                        out["type"] = "item"
+                    if default_cat == "ability" and "type" not in out:
+                        out["type"] = "ability"
+                    return out
+
+                clean_items = [clean_card(c, "item") for c in items]
+                clean_abilities = [clean_card(c, "ability") for c in abilities]
+                clean_events = [clean_card(c, "event") for c in events]
+
+                with open(os.path.join(DATA_DIR, "items.json"), "w", encoding="utf-8") as f:
+                    json.dump(clean_items, f, ensure_ascii=False, indent=2)
+                with open(os.path.join(DATA_DIR, "abilities.json"), "w", encoding="utf-8") as f:
+                    json.dump(clean_abilities, f, ensure_ascii=False, indent=2)
+                with open(os.path.join(DATA_DIR, "events.json"), "w", encoding="utf-8") as f:
+                    json.dump(clean_events, f, ensure_ascii=False, indent=2)
+
+                DB.reload()
+
+                # 同步刷新静态离线版 cards_data.js
+                js_catalog = {
+                    "events": [
+                        {**c, "category": "event", "image": f"static/cards/events/{c.get('file', '')}"}
+                        for c in clean_events
+                    ],
+                    "abilities": [
+                        {**c, "category": "ability", "image": f"static/cards/abilities/{c.get('file', '')}"}
+                        for c in clean_abilities
+                    ],
+                    "items": [
+                        {**c, "category": "item", "image": f"static/cards/items/{c.get('file', '')}"}
+                        for c in clean_items
+                    ],
+                    "backs": {
+                        "event": "static/cards/events/ChatGPT Image 2026年8月10日 16_09_39.png",
+                        "ability": "static/cards/abilities/牌背.png",
+                        "item": "static/cards/items/牌背.png",
+                    },
+                }
+                js_text = "window.CARDS_CATALOG = " + json.dumps(js_catalog, ensure_ascii=False, indent=2) + ";\n"
+                with open(os.path.join(STATIC_DIR, "cards_data.js"), "w", encoding="utf-8") as f:
+                    f.write(js_text)
+
+                self._send_json({"ok": True, "counts": {"items": len(clean_items), "abilities": len(clean_abilities), "events": len(clean_events)}})
+            except Exception as e:
+                self._send_json({"ok": False, "error": f"保存词库失败：{e}"}, 500)
+            return
+
         if path == "/api/rooms":
             mode = body.get("mode", "solo")
             host_name = body.get("name", "玩家1")
             ai_count = int(body.get("ai_count", 1))
             hotseat_names = body.get("hotseat_names")
-            res = ROOMS.create_room(mode=mode, host_name=host_name, ai_count=ai_count, hotseat_names=hotseat_names)
+            game_mode = body.get("game_mode", "ffa")
+            res = ROOMS.create_room(mode=mode, host_name=host_name, ai_count=ai_count, hotseat_names=hotseat_names, game_mode=game_mode)
             self._send_json(res)
             return
 
@@ -409,6 +532,8 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
                         res = eng.action_prepare_earn(pid)
                     elif act_type == "prepare_shop":
                         res = eng.action_prepare_shop(pid)
+                    elif act_type == "prepare_basic_shop":
+                        res = eng.action_prepare_basic_shop(pid)
                     elif act_type == "shop_buy":
                         res = eng.action_shop_buy(pid, body.get("card_uid", ""))
                     elif act_type == "shop_refresh":
@@ -417,6 +542,8 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
                         res = eng.action_shop_close(pid)
                     elif act_type == "play_card":
                         res = eng.action_play_card(pid, body.get("card_uid", ""), body.get("as_item_uid"))
+                    elif act_type == "corpse_whip":
+                        res = eng.action_corpse_whip(pid, body.get("target_pid", ""))
                     elif act_type == "action_earn":
                         res = eng.action_earn(pid)
                     elif act_type == "end_action":

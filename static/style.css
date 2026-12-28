@@ -530,6 +530,40 @@ h1, h2, h3, h4, .brand-title, .stage-title, .event-banner-title, .card-title-bar
   font-family: var(--font-sans); font-size: 11px; font-weight: 800; letter-spacing: 0.5px;
   white-space: nowrap;
 }
+/* V2：队伍徽章、鞭尸按钮与基础/功能色带卡面增强 */
+.badge-team-red { color: #fff; background: linear-gradient(180deg, #cf463d, #98241d); }
+.badge-team-blue { color: #fff; background: linear-gradient(180deg, #3c7db8, #21517d); }
+.opponent-card.team-red { border-top: 4px solid #c23930; }
+.opponent-card.team-blue { border-top: 4px solid #2d6fa8; }
+.opponent-card.dead { filter: grayscale(0.45) brightness(0.92); opacity: 0.85; }
+.whip-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 6px; padding-top: 6px;
+  border-top: 1px dashed rgba(138, 100, 36, 0.35);
+  font-size: 11.5px; color: #6e4535;
+}
+.btn-whip {
+  padding: 3px 10px; border-radius: 6px; border: 1px solid #9e2d26;
+  background: linear-gradient(180deg, #cf4c43, #9e2720); color: #fff;
+  font-size: 11.5px; font-weight: 800; cursor: pointer;
+}
+.btn-whip:hover { filter: brightness(1.1); transform: translateY(-1px); }
+
+.game-card.type-basic {
+  background: linear-gradient(175deg, #f5f2ec 0%, #e5dfd3 100%);
+  border-color: #6b6257;
+  box-shadow: inset 0 0 0 3px #f5f2ec, inset 0 0 0 4px #94897a, 0 4px 10px rgba(0, 0, 0, 0.28);
+}
+.game-card.type-basic .card-type-badge { background: #6b6257; color: #fff; }
+.game-card.role-attack .card-title-bar { border-left: 4px solid #a8342b; padding-left: 6px; }
+.game-card.role-defense .card-title-bar { border-left: 4px solid #2c6699; padding-left: 6px; }
+.game-card.role-heal .card-title-bar { border-left: 4px solid #2c7d4f; padding-left: 6px; }
+.game-card.role-reaction .card-title-bar { border-left: 4px solid #5b4299; padding-left: 6px; }
+.basic-price-note {
+  margin-top: 4px; text-align: center; font-size: 11px; font-weight: 700; color: #7a5210;
+}
+.shop-card-wrap { display: flex; flex-direction: column; align-items: center; }
+
 .badge-turn { color: #2a1a06; background: linear-gradient(180deg, var(--gold-pale), var(--gold)); box-shadow: 0 0 0 1px var(--gold-dark); }
 .badge-ai { color: #e9f3ee; background: #3e5248; }
 .badge-dead { color: #fff; background: #5a4a45; }
