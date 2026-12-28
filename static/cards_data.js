@@ -280,6 +280,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "当你的手牌总价值等于13时，你打出的牌生效两次",
+      "flavor": "不是 21 点，但凑齐十三同样能双倍快乐。",
       "category": "ability",
       "image": "static/cards/abilities/13点.png"
     },
@@ -291,6 +292,7 @@ window.CARDS_CATALOG = {
       "cost": 6,
       "count": 2,
       "effect": "每次掷骰时，你可以掷出2次并取其一",
+      "flavor": "跑团玩家的终极安全感：两颗挑大的。",
       "category": "ability",
       "image": "static/cards/abilities/优势.png"
     },
@@ -302,6 +304,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "每次在随机商店购买的第二张牌价格-2",
+      "flavor": "尊贵 VIP 权益，第二件立减两金。",
       "category": "ability",
       "image": "static/cards/abilities/会员卡.png"
     },
@@ -313,6 +316,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "每回合一次，打开随机商店后，你可以花费2金币重抽一次商店牌",
+      "flavor": "这批货不行，老板麻烦换一盘上来。",
       "category": "ability",
       "image": "static/cards/abilities/刷新.png"
     },
@@ -324,6 +328,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "每回合一次，你可以花费3金币使你本回合出牌上限+1",
+      "flavor": "只要给够三金币，行动次数就能买得到。",
       "category": "ability",
       "image": "static/cards/abilities/加速术.png"
     },
@@ -335,6 +340,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "每个你的回合开始时，你可以掷一次骰，若点数为6，则你本回合可进行两次行动阶段",
+      "flavor": "掷出六点的瞬间，仿佛听见了战士的战吼。",
       "category": "ability",
       "image": "static/cards/abilities/动作如潮.png"
     },
@@ -346,6 +352,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "每次你打出手牌时，可以花费其价格+2的金币，并将其返回手牌",
+      "flavor": "好牌舍不得进弃牌堆？加两金原路拿回来。",
       "category": "ability",
       "image": "static/cards/abilities/回忆.png"
     },
@@ -357,6 +364,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "当你打出能造成伤害的牌时，你可以选择是否掷一次骰，若掷骰则执行以下效果：4-6：此牌造成伤害翻倍，1-3：此牌无效",
+      "flavor": "减命中换双倍伤害，赌狗战士的浪漫！",
       "category": "ability",
       "image": "static/cards/abilities/巨武器大师.png"
     },
@@ -368,6 +376,7 @@ window.CARDS_CATALOG = {
       "cost": 6,
       "count": 2,
       "effect": "每次掷骰时，你可以花费3金币将本次点数视为3",
+      "flavor": "三金币买个心安，稳稳当当永远三点。",
       "category": "ability",
       "image": "static/cards/abilities/平衡.png"
     },
@@ -379,6 +388,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "造成的伤害被护甲阻挡时，你可以弃置一张手牌并使本次伤害无视护甲",
+      "flavor": "护甲？弃张牌直接给你捅穿。",
       "category": "ability",
       "image": "static/cards/abilities/破甲.png"
     },
@@ -390,6 +400,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "其他玩家（2v2模式限敌方）打出基础牌或道具牌时，若你手牌中有与之相同的牌，你获得之",
+      "flavor": "牌桌传统艺能：你有我也有，顺手碰一张！",
       "category": "ability",
       "image": "static/cards/abilities/碰！.png"
     },
@@ -401,6 +412,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "每当你受到伤害时，你可以掷一次骰，若点数为1，则防止此伤害",
+      "flavor": "无敌帧只有六分之一秒，滚过就是大神。",
       "category": "ability",
       "image": "static/cards/abilities/翻滚.png"
     },
@@ -412,6 +424,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "你失去你的固定收入，每次赚钱时额外获得2金币",
+      "flavor": "不要低保，全靠自己双手勤劳致富。",
       "category": "ability",
       "image": "static/cards/abilities/自立.png"
     },
@@ -423,6 +436,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "你每次打出基础牌或道具牌时，获得1金币",
+      "flavor": "消费即创收，越出牌钱包越鼓。",
       "category": "ability",
       "image": "static/cards/abilities/节省.png"
     },
@@ -434,6 +448,7 @@ window.CARDS_CATALOG = {
       "cost": 3,
       "count": 2,
       "effect": "每轮限1次（且当前无护甲时）：当你失去至少1点生命后，获得2护甲，下个你的回合开始时失去2护甲",
+      "flavor": "先挨一顿毒打，立刻缩成带刺的硬壳。",
       "category": "ability",
       "image": "static/cards/abilities/蜷身.png"
     },
@@ -445,6 +460,7 @@ window.CARDS_CATALOG = {
       "cost": 3,
       "count": 2,
       "effect": "你每次打开随机商店改为展示4张道具牌和1张能力牌",
+      "flavor": "货架加宽，逛随机商店选择困难症加倍。",
       "category": "ability",
       "image": "static/cards/abilities/购物车.png"
     },
@@ -456,6 +472,7 @@ window.CARDS_CATALOG = {
       "cost": 6,
       "count": 2,
       "effect": "每回合一次，你可以弃置一张手牌并从商店牌堆中摸出一张作为手牌",
+      "flavor": "废牌回炉再造，说不定下一张就是神器。",
       "category": "ability",
       "image": "static/cards/abilities/重铸.png"
     },
@@ -467,6 +484,7 @@ window.CARDS_CATALOG = {
       "cost": 4,
       "count": 2,
       "effect": "其他玩家对你打出“取消”时，必须优先选择此牌",
+      "flavor": "忠诚的挡箭牌，专替大哥吃【取消】。",
       "category": "ability",
       "image": "static/cards/abilities/随从.png"
     },
@@ -478,6 +496,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "当你至少拥有3张手牌，且其中至少三张牌的价格为等差时，你每次获得金币时额外获得1金币",
+      "flavor": "手牌价格排成等差，财神爷看了都点赞。",
       "category": "ability",
       "image": "static/cards/abilities/顺子.png"
     },
@@ -489,6 +508,7 @@ window.CARDS_CATALOG = {
       "cost": 5,
       "count": 2,
       "effect": "若你本回合没有出牌，则你获得1护甲",
+      "flavor": "只要我不出牌，就没有人能轻易打穿我。",
       "category": "ability",
       "image": "static/cards/abilities/龟甲.png"
     }
@@ -503,6 +523,7 @@ window.CARDS_CATALOG = {
       "tier": "basic",
       "cost": 2,
       "effect": "造成1伤害",
+      "flavor": "朴实无华，且基础商店管够。",
       "category": "basic",
       "image": "static/cards/items/10  小刀.png"
     },
@@ -515,6 +536,7 @@ window.CARDS_CATALOG = {
       "tier": "basic",
       "cost": 3,
       "effect": "恢复1生命，每回合打出的第一张绷带不计入出牌次数",
+      "flavor": "缠一圈止血，缠两圈就要加价了。",
       "category": "basic",
       "image": "static/cards/items/12  绷带.png"
     },
@@ -527,6 +549,7 @@ window.CARDS_CATALOG = {
       "tier": "basic",
       "cost": 3,
       "effect": "获得1护甲",
+      "flavor": "只要甲够厚，对面的刀就只是挠痒痒。",
       "category": "basic",
       "image": "static/cards/items/16  护甲.png"
     },
@@ -538,6 +561,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "恢复2生命，下回合开始时失去2生命",
+      "flavor": "借来的血，下回合连本带利还回去。",
       "category": "item",
       "image": "static/cards/items/2  临时生命.png"
     },
@@ -549,6 +573,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "打出此牌后，所有玩家（包括自己）均需将一张手牌交给下一顺位",
+      "flavor": "击鼓传花时间，祝下家收到好东西。",
       "category": "item",
       "image": "static/cards/items/2  交换.png"
     },
@@ -560,6 +585,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "下个你的回合开始前，防止1次伤害",
+      "flavor": "神龙喷出的不是火，是顶级免伤二手烟。",
       "category": "item",
       "image": "static/cards/items/2  令神龙造成烟雾.png"
     },
@@ -571,6 +597,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 0,
       "effect": "在打开商店后可打出，获得3金币，在下个你的回合结束时失去4金币，若金币不足4则受到1伤害",
+      "flavor": "先爽一回合，下回合的债下回合再说。",
       "category": "item",
       "image": "static/cards/items/2  借贷.png"
     },
@@ -582,6 +609,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "所有玩家给予你2金币",
+      "flavor": "市场经济？不好意思，这里我说了算。",
       "category": "item",
       "image": "static/cards/items/2  垄断.png"
     },
@@ -593,6 +621,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 1,
       "effect": "不计入出牌上限，获得1护甲，下一个你的回合开始时失去1护甲",
+      "flavor": "听起来很神秘，总之先白嫖一点护甲。",
       "category": "item",
       "image": "static/cards/items/2  沙防掩义手.png"
     },
@@ -604,6 +633,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "对所有玩家（包括自己）造成1伤害",
+      "flavor": "艺术就是爆炸——顺便炸死我自己。",
       "category": "item",
       "image": "static/cards/items/2  炸弹.png"
     },
@@ -615,6 +645,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 7,
       "effect": "弃置至少3张道具牌（不含基础牌），造成3伤害；每多弃1张道具牌，伤害额外+1",
+      "flavor": "只要对面没了，手牌空点也无所谓。",
       "category": "item",
       "image": "static/cards/items/2  电锯.png"
     },
@@ -626,6 +657,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "你下一次摸事件牌时改为摸3张并选择其一",
+      "flavor": "今夜星象不错，挑个最顺眼的事件吧。",
       "category": "item",
       "image": "static/cards/items/2  观星.png"
     },
@@ -637,6 +669,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "不计入出牌次数，掷一次骰，获得对应点数金币",
+      "flavor": "别问，问就是拿头发换科研经费。",
       "category": "item",
       "image": "static/cards/items/2  读博.png"
     },
@@ -648,6 +681,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "打开商店后可打出，选择一件商品，使其价格减半（向上取整）",
+      "flavor": "四舍五入不要钱，老板看了直呼内行。",
       "category": "item",
       "image": "static/cards/items/3   折扣券.png"
     },
@@ -659,6 +693,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "弃置所有手牌，获得等量（计入此牌）的商店牌，随后你弃置手牌中价格大于你所弃置牌最大价格的手牌",
+      "flavor": "这手牌没法玩了，重开重开！",
       "category": "item",
       "image": "static/cards/items/3   洗牌.png"
     },
@@ -670,6 +705,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "指定一位玩家，令其掷一次骰，若点数不为1则下一个他的回合跳过行动阶段",
+      "flavor": "此间乐，不思动也——请掷个 1 点证明自己。",
       "category": "item",
       "image": "static/cards/items/3  乐不思蜀.png"
     },
@@ -681,6 +717,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "造成1伤害，若你在上一个你的回合结束后失去过生命，则造成2伤害",
+      "flavor": "昨天的伤，今天加倍奉还。",
       "category": "item",
       "image": "static/cards/items/3  仪式匕首.png"
     },
@@ -692,6 +729,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "选择一张其它手牌，并从弃牌堆或商店中获取一张相同手牌，若没有则获得等量于所选牌价格的金币",
+      "flavor": "好牌一张哪够，当然要再印一张。",
       "category": "item",
       "image": "static/cards/items/3  印刷机.png"
     },
@@ -703,6 +741,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 8,
       "effect": "掷一次骰：1，受到1伤害；2-4：受到1伤害并对其他所有玩家造成1伤害；5-6，受到1伤害并对其他所有玩家造成2伤害",
+      "flavor": "伤敌一千自损八百，主打一个热血沸腾。",
       "category": "item",
       "image": "static/cards/items/3  双刃巨剑.png"
     },
@@ -714,6 +753,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "从弃牌堆或商店牌堆中选择一张价值不大于4的手牌加入手牌",
+      "flavor": "捏成什么全看手艺，上限四金币。",
       "category": "item",
       "image": "static/cards/items/3  塑性粘土.png"
     },
@@ -725,6 +765,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "可以将此牌视为任意一张其他手牌打出",
+      "flavor": "你的牌很好用，现在我也有一张了。",
       "category": "item",
       "image": "static/cards/items/3  模仿者.png"
     },
@@ -736,6 +777,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "掷一次骰：1-2，弃置一张手牌，恢复1生命（若无手牌则无效）；3-4，恢复1生命；5-6，弃置一张手牌，恢复2生命（若无手牌则无效）",
+      "flavor": "页脚缺了一角，吃不吃得好全看天意。",
       "category": "item",
       "image": "static/cards/items/3  治疗残卷.png"
     },
@@ -747,6 +789,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 6,
       "effect": "你掷骰时可以打出，将点数改为任意点",
+      "flavor": "真正的赌神从不把命运交给概率。",
       "category": "item",
       "image": "static/cards/items/3  灌铅骰子.png"
     },
@@ -758,6 +801,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "花费任意数量金币，每3金币造成1伤害，至多3伤害",
+      "flavor": "钞能力也是科学，三金币一发童叟无欺。",
       "category": "item",
       "image": "static/cards/items/3  科学佬.png"
     },
@@ -769,6 +813,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 4,
       "effect": "在其他玩家掷骰后可以打出，你掷一次骰并视之为对方本次掷出的点数",
+      "flavor": "等一下！你刚才那颗骰子不算，重掷！",
       "category": "item",
       "image": "static/cards/items/3  语出惊人.png"
     },
@@ -780,6 +825,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 4,
       "effect": "所有玩家（包括自己）掷一次骰，点数为1-2者受到1伤害",
+      "flavor": "左轮响不响，全桌人一起听个响。",
       "category": "item",
       "image": "static/cards/items/3  轮盘赌.png"
     },
@@ -791,6 +837,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "造成1伤害，若对方生命值不为满则造成2伤害",
+      "flavor": "钟声响起，专门敲给残血的幸运儿听。",
       "category": "item",
       "image": "static/cards/items/4  亡者丧钟.png"
     },
@@ -802,6 +849,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "不计入出牌次数，本回合出牌次数+1",
+      "flavor": "超频警告：本回合多出一张，散热自理。",
       "category": "item",
       "image": "static/cards/items/4  内核加速.png"
     },
@@ -813,6 +861,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "造成1伤害2次",
+      "flavor": "一击破甲，二击入肉，优雅永不过时。",
       "category": "item",
       "image": "static/cards/items/4  刺剑.png"
     },
@@ -824,6 +873,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 4,
       "effect": "掷一次骰，对点数一半（向上取整）个对象造成1伤害",
+      "flavor": "剑大就是好，一挥过去谁都跑不掉。",
       "category": "item",
       "image": "static/cards/items/4  巨剑.png"
     },
@@ -835,6 +885,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 4,
       "effect": "本回合你最多3张“小刀”不计入出牌次数，或选择2张手牌使其不计入出牌次数",
+      "flavor": "时间停止吧——顺便把这三把小刀收好。",
       "category": "item",
       "image": "static/cards/items/4  幻世[The World！].png"
     },
@@ -846,6 +897,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "选择一名玩家，与其各掷一次骰，点数小者受到1伤害，若相等则无效",
+      "flavor": "别废话了，直接摇骰子碰一碰！",
       "category": "item",
       "image": "static/cards/items/4  拼点.png"
     },
@@ -857,6 +909,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "弃置一张手牌，恢复1生命",
+      "flavor": "舍不得手牌，换不来血条。",
       "category": "item",
       "image": "static/cards/items/4  汲取生命.png"
     },
@@ -868,6 +921,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "选择一名玩家并与之猜拳，若对方胜则其获得2金币，若对方负则其受到1伤害",
+      "flavor": "古老而神圣的决斗仪式，输了挨打赢了拿钱。",
       "category": "item",
       "image": "static/cards/items/4  猜拳.png"
     },
@@ -879,6 +933,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 2,
       "effect": "你下一次造成伤害时，伤害+1",
+      "flavor": "磨刀不误砍柴工，下一刀格外疼。",
       "category": "item",
       "image": "static/cards/items/4  磨刀石.png"
     },
@@ -890,6 +945,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "对两个对象分别造成1伤害",
+      "flavor": "横向大范围清扫，一次照顾两位老朋友。",
       "category": "item",
       "image": "static/cards/items/4  阔剑.png"
     },
@@ -901,6 +957,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 3,
       "effect": "掷一次骰：1，受到1伤害并造成1伤害；2-5：造成1伤害；6，造成2伤害",
+      "flavor": "挥得好叫神兵，挥不好叫工伤。",
       "category": "item",
       "image": "static/cards/items/5  双刃剑.png"
     },
@@ -912,6 +969,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 6,
       "effect": "获得2护甲",
+      "flavor": "厚重、可靠，就是拎在手里稍微有点沉。",
       "category": "item",
       "image": "static/cards/items/5  圆盾.png"
     },
@@ -923,6 +981,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 4,
       "effect": "当其他玩家打出一张牌时可打出：取消其效果并将其返回手牌（不计入对方出牌次数），该牌本回合无法再次打出",
+      "flavor": "你这牌效果不错，但我建议你先拿回去。",
       "category": "item",
       "image": "static/cards/items/6  不准.png"
     },
@@ -934,6 +993,7 @@ window.CARDS_CATALOG = {
       "type": "item",
       "cost": 5,
       "effect": "将任意一张已生效的能力牌置入弃牌堆",
+      "flavor": "辛辛苦苦搭的能力引擎？不好意思，没收了。",
       "category": "item",
       "image": "static/cards/items/6  取消.png"
     }

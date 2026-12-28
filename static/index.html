@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>《不知道》卡牌对战桌游</title>
-  <link rel="stylesheet" href="/static/style.css?v=3" />
+  <link rel="stylesheet" href="/static/style.css?v=4" />
 </head>
 <body>
   <div id="app">
-    <!-- 顶部导航栏 -->
+    <!-- 顶部导航栏 (C1 收纳 + C5 状态灯) -->
     <header class="topbar">
       <div class="brand" id="btnHomeTitle" title="返回大厅">
         <span class="brand-emblem">✦</span>
@@ -18,46 +18,69 @@
 
       <div class="topbar-center" id="topbarGameStatus" style="display:none;">
         <span class="pill" id="lblRoomCode">房间 ----</span>
+        <span class="pill pill-conn conn-local" id="connStatusPill">🖥️ 本地</span>
         <span class="pill pill-turn" id="lblTurnPhase">第 1 回合 · 准备阶段</span>
       </div>
 
       <div class="topbar-actions">
-        <button class="btn btn-ghost btn-sm" id="btnToggleSfx" title="开启或关闭桌面音效">🔊 音效：开</button>
-        <button class="btn btn-ghost btn-sm" id="btnToggleCardStyle" title="在高清羊皮纸卡面和原版 PNG 卡面间切换">
-          🎨 卡面：高清羊皮纸
-        </button>
-        <a class="btn btn-ghost btn-sm" href="/editor" target="_blank" style="text-decoration:none;">🛠️ 卡面编辑器</a>
-        <button class="btn btn-ghost btn-sm" id="btnOpenCatalog">📚 卡牌图鉴</button>
-        <button class="btn btn-ghost btn-sm" id="btnOpenRules">📖 规则书</button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenCatalog">📚 图鉴</button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenRules">📖 规则</button>
+        <div class="settings-wrap">
+          <button class="btn btn-ghost btn-sm" id="btnOpenSettings" aria-haspopup="true">⚙️ 设置</button>
+          <div class="settings-dropdown parchment-panel" id="settingsMenu">
+            <button type="button" class="settings-item" id="btnToggleSfx">🔊 音效：开</button>
+            <button type="button" class="settings-item" id="btnToggleCardStyle">🎨 卡面：高清羊皮纸</button>
+            <button type="button" class="settings-item" id="btnToggleMotion">✨ 动效：完整</button>
+            <button type="button" class="settings-item" id="btnReplayTour">🧭 重看新手引导</button>
+            <hr class="settings-sep" />
+            <a class="settings-item" href="/editor" target="_blank">🛠️ 打开卡面编辑器 ↗</a>
+          </div>
+        </div>
         <button class="btn btn-ghost btn-sm" id="btnLeaveGame" style="display:none;">🚪 返回大厅</button>
       </div>
     </header>
 
-    <!-- ============ 大厅视图 ============ -->
+    <!-- ============ 大厅视图 (C2 重排：先选玩法 → 再选规则 → 高级房规折叠) ============ -->
     <main id="lobbyView" class="lobby-view">
       <section class="hero-card parchment-panel">
-        <div class="hero-fan" aria-hidden="true"><img src="/static/cards/abilities/加速术.png" alt="" /><img src="/static/cards/items/牌背.png" alt="" /><img src="/static/cards/items/10%20%20小刀.png" alt="" /></div><div class="hero-ornament">❖ 复古策略 · 随机事件 · 心理博弈 ❖</div>
+        <div class="hero-fan" aria-hidden="true">
+          <img src="/static/cards/abilities/加速术.png" alt="" />
+          <img src="/static/cards/items/牌背.png" alt="" />
+          <img src="/static/cards/items/10%20%20小刀.png" alt="" />
+        </div>
+        <div class="hero-ornament">❖ 复古策略 · 随机事件 · 心理博弈 ❖</div>
         <h1>《不知道》卡牌对战</h1>
         <p class="hero-desc">
-          6 点生命、0 点护甲、5 枚金币起手。每回合翻开命运事件，权衡攒钱、随机商店（3道具+1能力）与基础商店，支持大乱斗（幽灵+鞭尸）与 2v2 组队复活！
+          6 血 0 甲 5 金起手。每回合翻开命运事件，权衡攒钱、随机商店（3道具+1能力）与基础商店，支持大乱斗（幽灵+鞭尸）与 2v2 组队复活！
         </p>
 
-        <div class="form-row" style="margin-bottom:14px;">
+        <!-- 第一步：怎么玩 -->
+        <div class="mode-tabs">
+          <button class="mode-tab active" data-mode="solo">🤖 人机对战</button>
+          <button class="mode-tab" data-mode="hotseat">👥 本地热座</button>
+          <button class="mode-tab" data-mode="online">🌐 局域网联机</button>
+        </div>
+
+        <!-- 第二步：对战规则 -->
+        <div class="form-row lobby-rule-box">
           <label>对战规则模式</label>
           <div class="seg-group" id="gameRuleMode">
             <button class="seg active" data-val="ffa">⚔️ 大乱斗（2~4人 · 幽灵与鞭尸）</button>
             <button class="seg" data-val="2v2">🛡️ 2v2 组队（4人 · 跳回合复活）</button>
           </div>
-          <label id="rowRevealTeammate" style="display:none;margin-top:8px;font-weight:600;font-size:13px;cursor:pointer;">
-            <input type="checkbox" id="chkRevealTeammate" checked />
-            👁️ 2v2 公开队友手牌（方便配合改骰与集火）
-          </label>
-        </div>
-
-        <div class="mode-tabs">
-          <button class="mode-tab active" data-mode="solo">🤖 人机对战</button>
-          <button class="mode-tab" data-mode="hotseat">👥 本地热座</button>
-          <button class="mode-tab" data-mode="online">🌐 局域网联机</button>
+          <details class="adv-rules-details">
+            <summary>⚙️ 高级房规（血月加速 / 2v2 队友手牌）</summary>
+            <div class="adv-rules-body">
+              <label class="rule-check-row" id="rowRevealTeammate" style="display:none;">
+                <input type="checkbox" id="chkRevealTeammate" checked />
+                <span>👁️ 2v2 公开队友手牌（方便配合改骰与集火）</span>
+              </label>
+              <label class="rule-check-row">
+                <input type="checkbox" id="chkBloodMoon" />
+                <span>🩸 开启「血月加速」（第 12 回合起所有伤害额外 +1，防膀胱局）</span>
+              </label>
+            </div>
+          </details>
         </div>
 
         <!-- 人机对战面板 -->
@@ -73,15 +96,19 @@
               <button class="seg" data-val="2">2 名 AI（3人局）</button>
               <button class="seg" data-val="3">3 名 AI（4人局）</button>
             </div>
+            <div class="rule-auto-hint" id="solo2v2Hint" style="display:none;">🛡️ 2v2 模式固定 4 人开局，已自动锁定 3 名 AI（1 队友 + 2 对手）。</div>
           </div>
           <button class="btn btn-primary btn-lg" id="btnStartSolo">⚔️ 立即开战</button>
         </div>
 
-        <!-- 本地热座面板 -->
+        <!-- 本地热座面板（动态增删名单） -->
         <div class="mode-panel" id="panel-hotseat">
           <div class="form-row">
-            <label>真人玩家名单（逗号分隔，2~4 人）</label>
-            <input type="text" id="hotseatNames" value="玩家甲, 玩家乙" placeholder="例如：张三, 李四, 王五" />
+            <div class="hotseat-hdr">
+              <label>真人玩家名单（2~4 人）</label>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnAddHotseatPlayer">＋ 添加玩家</button>
+            </div>
+            <div class="hotseat-players-list" id="hotseatPlayersList"></div>
           </div>
           <div class="form-row">
             <label>额外补位 AI 数量</label>
@@ -90,6 +117,7 @@
               <button class="seg" data-val="1">+1 AI</button>
               <button class="seg" data-val="2">+2 AI</button>
             </div>
+            <div class="rule-auto-hint" id="hotseat2v2Hint" style="display:none;"></div>
           </div>
           <div class="form-row inline-check">
             <label>
@@ -112,7 +140,7 @@
             <div class="online-box">
               <h3>加入已有房间</h3>
               <input type="text" id="onlineJoinName" value="挑战者" maxlength="12" placeholder="你的昵称" />
-              <input type="text" id="onlineJoinCode" maxlength="6" placeholder="输入 4 位房间号（如 AB12）" style="text-transform:uppercase;" />
+              <input type="text" id="onlineJoinCode" maxlength="6" placeholder="输入 4 位房间号（如 AB12）" class="code-input-upper" />
               <button class="btn btn-secondary" id="btnJoinOnline">🔗 加入房间</button>
             </div>
           </div>
@@ -136,10 +164,8 @@
 
     <!-- ============ 对战桌面视图 ============ -->
     <main id="gameView" class="game-view" style="display:none;">
-      <!-- 上方：对手席位 -->
       <section class="opponents-row" id="opponentsRow"></section>
 
-      <!-- 中央：牌堆 + 舞台(事件/商店) + 战报日志 -->
       <section class="table-middle">
         <aside class="decks-column">
           <div class="deck-box">
@@ -162,9 +188,7 @@
           </div>
         </aside>
 
-        <section class="center-stage parchment-panel" id="centerStage">
-          <!-- 动态渲染：商店陈列 / 当前事件卡 / 阶段提示 -->
-        </section>
+        <section class="center-stage parchment-panel" id="centerStage"></section>
 
         <aside class="log-column parchment-panel">
           <div class="log-header">📜 战报记录</div>
@@ -172,17 +196,16 @@
         </aside>
       </section>
 
-      <!-- 下方：己方操作区 -->
       <section class="player-dock" id="playerDock"></section>
     </main>
   </div>
 
-  <!-- ============ 交互挂起弹窗（Pending Modal） ============ -->
+  <!-- 交互挂起弹窗 / 抽屉 -->
   <div class="modal-backdrop" id="pendingModal" style="display:none;">
     <div class="modal-card parchment-panel" id="pendingModalBody"></div>
   </div>
 
-  <!-- ============ 热座交接防窥遮罩 ============ -->
+  <!-- 热座交接防窥遮罩 -->
   <div class="modal-backdrop privacy-backdrop" id="privacyMask" style="display:none;">
     <div class="modal-card parchment-panel center-text">
       <div class="hero-ornament">🔒 热座视角交接</div>
@@ -192,7 +215,7 @@
     </div>
   </div>
 
-  <!-- ============ 卡牌放大预览 / 图鉴 / 规则弹窗 ============ -->
+  <!-- 卡牌放大预览 / 图鉴 / 规则弹窗 -->
   <div class="modal-backdrop" id="infoModal" style="display:none;">
     <div class="modal-card modal-wide parchment-panel">
       <div class="modal-header">
@@ -203,9 +226,11 @@
     </div>
   </div>
 
-  <!-- Toast 提示 -->
   <div id="toast" class="toast"></div>
 
-  <script src="/static/sfx.js?v=1"></script><script src="/static/ui_helpers.js?v=5"></script><script src="/static/app.js?v=5"></script>
+  <script src="/static/sfx.js?v=1"></script>
+  <script src="/static/ui_helpers.js?v=6"></script>
+  <script src="/static/render_shared.js?v=1"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

@@ -36,11 +36,12 @@ def get_lan_ip() -> str:
 
 
 class Room:
-    def __init__(self, room_id: str, mode: str = "solo", game_mode: str = "ffa", reveal_teammate_hand: bool = True):
+    def __init__(self, room_id: str, mode: str = "solo", game_mode: str = "ffa", reveal_teammate_hand: bool = True, blood_moon: bool = False):
         self.room_id = room_id
         self.mode = mode  # "solo" (人机), "hotseat" (本地热座), "online" (联机房间)
         self.game_mode = "2v2" if game_mode == "2v2" else "ffa"
         self.reveal_teammate_hand = bool(reveal_teammate_hand)
+        self.blood_moon = bool(blood_moon)
         self.created_at = time.time()
         self.lock = threading.RLock()
         self.seats: List[Dict[str, Any]] = []
@@ -95,7 +96,7 @@ class Room:
                     return {"ok": False, "error": f"请先调整队伍至红队 2 人、蓝队 2 人（当前红 {red_cnt} / 蓝 {blue_cnt}）"}
             if len(self.seats) < 2:
                 return {"ok": False, "error": "至少需要 2 名玩家才能开始游戏"}
-            self.engine = GameEngine(self.seats, game_mode=self.game_mode, reveal_teammate_hand=self.reveal_teammate_hand)
+            self.engine = GameEngine(self.seats, game_mode=self.game_mode, reveal_teammate_hand=self.reveal_teammate_hand, blood_moon=self.blood_moon)
             self.broadcast()
             self._schedule_ai()
             return {"ok": True}
@@ -106,7 +107,7 @@ class Room:
                 return {"ok": False, "error": "2v2 模式需要 4 名玩家"}
             if len(self.seats) < 2:
                 return {"ok": False, "error": "玩家不足"}
-            self.engine = GameEngine(self.seats, game_mode=self.game_mode, reveal_teammate_hand=self.reveal_teammate_hand)
+            self.engine = GameEngine(self.seats, game_mode=self.game_mode, reveal_teammate_hand=self.reveal_teammate_hand, blood_moon=self.blood_moon)
             self.broadcast()
             self._schedule_ai()
             return {"ok": True}
@@ -204,14 +205,14 @@ class RoomManager:
         self.lock = threading.RLock()
         self.rooms: Dict[str, Room] = {}
 
-    def create_room(self, mode: str, host_name: str, ai_count: int = 1, hotseat_names: Optional[List[str]] = None, game_mode: str = "ffa", reveal_teammate_hand: bool = True) -> Dict[str, Any]:
+    def create_room(self, mode: str, host_name: str, ai_count: int = 1, hotseat_names: Optional[List[str]] = None, game_mode: str = "ffa", reveal_teammate_hand: bool = True, blood_moon: bool = False) -> Dict[str, Any]:
         with self.lock:
             while True:
                 rid = "".join(random.choices(string.ascii_uppercase + string.digits, k=4))
                 if rid not in self.rooms:
                     break
             gmode = "2v2" if game_mode == "2v2" else "ffa"
-            room = Room(rid, mode=mode, game_mode=gmode, reveal_teammate_hand=reveal_teammate_hand)
+            room = Room(rid, mode=mode, game_mode=gmode, reveal_teammate_hand=reveal_teammate_hand, blood_moon=blood_moon)
             self.rooms[rid] = room
 
             if mode == "solo":
@@ -490,7 +491,8 @@ class GameHTTPHandler(BaseHTTPRequestHandler):
             hotseat_names = body.get("hotseat_names")
             game_mode = body.get("game_mode", "ffa")
             reveal_mate = bool(body.get("reveal_teammate_hand", True))
-            res = ROOMS.create_room(mode=mode, host_name=host_name, ai_count=ai_count, hotseat_names=hotseat_names, game_mode=game_mode, reveal_teammate_hand=reveal_mate)
+            blood_moon = bool(body.get("blood_moon", False))
+            res = ROOMS.create_room(mode=mode, host_name=host_name, ai_count=ai_count, hotseat_names=hotseat_names, game_mode=game_mode, reveal_teammate_hand=reveal_mate, blood_moon=blood_moon)
             self._send_json(res)
             return
 

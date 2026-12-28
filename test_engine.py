@@ -142,7 +142,8 @@ def test_v2_2v2_revive_and_ffa_ghost():
     eng2.lose_hp_direct("p2", 10, reason="测试阵亡")
     assert not p_red2.alive and len(p_red2.abilities) == 1, "2v2 dead player must keep frozen abilities"
 
-    # 切回 p1 回合时，应该在回合初弹出复活队友选项
+    # 切回 p1 回合时，应该在回合初弹出复活队友选项（固定下一张事件牌避免下家全局事件干扰断言）
+    eng2.event_deck.append(DB.make_instance("event_yiwaizhicai"))
     eng2.current_idx = 0
     eng2.start_turn()
     assert eng2.pending is not None and "队友复活" in eng2.pending["title"]
@@ -195,10 +196,37 @@ def test_ai_simulations():
     print(f"[PASS] 2v2 AI finished in {eng2.turn_number} turns ({steps} actions), winner_team={eng2.winner_team}, revived={eng2.team_revived}")
 
 
+def test_v2_blood_moon_and_stats():
+    eng = GameEngine([
+        {"id": "p1", "name": "A", "is_ai": True},
+        {"id": "p2", "name": "B", "is_ai": True},
+        {"id": "p3", "name": "C", "is_ai": True},
+    ], game_mode="ffa", blood_moon=True)
+    eng.turn_number = 12
+    p1, p2 = eng.get_player("p1"), eng.get_player("p2")
+    p2.armor = 0
+    p2.smoke_prevent = 0
+    p2.abilities.clear()
+    hp0 = p2.hp
+    eng.deal_damage("p1", "p2", 1, reason="血月测试")
+    assert p2.hp == hp0 - 2, f"Expected blood moon +1 dmg, got {hp0 - p2.hp}"
+    assert p1.stats["damage_dealt"] >= 2 and p2.stats["damage_taken"] >= 2
+    steps = 0
+    while eng.phase != "game_over" and steps < 2500:
+        assert AI.step_once(eng)
+        steps += 1
+    assert eng.phase == "game_over"
+    st = eng.to_state_dict()
+    assert st["blood_moon_enabled"] and st["blood_moon_active"]
+    assert all("stats" in p and p["stats"]["coins_earned"] > 0 for p in st["players"])
+    print(f"[PASS] Blood Moon (+1 dmg) & scoreboard stats verified in {eng.turn_number} turns!")
+
+
 if __name__ == "__main__":
     test_v2_catalog()
     test_v2_dual_shops_and_basic_pricing()
     test_v2_random_shop_and_cards()
     test_v2_2v2_revive_and_ffa_ghost()
+    test_v2_blood_moon_and_stats()
     test_ai_simulations()
     print("ALL V2 TESTS PASSED!")

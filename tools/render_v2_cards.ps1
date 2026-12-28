@@ -447,8 +447,19 @@ function Render-VerticalCard($card, [string]$cat, [string]$outPath) {
     $g.FillPath($bodyBg, $bp); $bodyBg.Dispose(); $bp.Dispose()
     Draw-OrnateFrame $g $pad $bodyY $innerW $bodyH $gold 2.2 10
 
-    $textRect = New-Object System.Drawing.RectangleF(($pad + 34), ($bodyY + 26), ($innerW - 68), ($bodyH - 126))
-    Draw-FitText $g $card.effect $textRect "Microsoft YaHei" 31 20 (HexColor "#231a12") ([System.Drawing.FontStyle]::Regular) ([System.Drawing.StringAlignment]::Near) ([System.Drawing.StringAlignment]::Center)
+    $hasFlavor = -not [string]::IsNullOrWhiteSpace($card.flavor)
+    $flavorH = if ($hasFlavor) { 64 } else { 0 }
+    $textRect = New-Object System.Drawing.RectangleF(($pad + 34), ($bodyY + 22), ($innerW - 68), ($bodyH - 122 - $flavorH))
+    Draw-FitText $g $card.effect $textRect "Microsoft YaHei" 30 19 (HexColor "#231a12") ([System.Drawing.FontStyle]::Regular) ([System.Drawing.StringAlignment]::Near) ([System.Drawing.StringAlignment]::Center)
+
+    if ($hasFlavor) {
+        $fY = $bodyY + $bodyH - 96 - $flavorH + 6
+        Draw-DiamondDivider $g ($pad + 54) ($pad + $innerW - 54) $fY (HexColor "#b89045" 145)
+        $fRect = New-Object System.Drawing.RectangleF(($pad + 34), ($fY + 10), ($innerW - 68), ($flavorH - 10))
+        $flavTxt = [string]$card.flavor
+        $flavLine = ([char]0x201C) + $flavTxt.Trim() + ([char]0x201D)
+        Draw-FitText $g $flavLine $fRect "KaiTi" 22 16 (HexColor "#6c5842") ([System.Drawing.FontStyle]::Italic) ([System.Drawing.StringAlignment]::Center) ([System.Drawing.StringAlignment]::Center)
+    }
 
     # 左下角功能分类徽章
     $footMidY = $bodyY + $bodyH - 52

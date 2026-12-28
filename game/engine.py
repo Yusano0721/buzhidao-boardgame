@@ -87,6 +87,20 @@ class Player:
         self.used_reforge_this_turn = False
         self.shop_bought_count = 0
 
+        # 全程战绩统计（用于结算页战绩板与搞怪称号）
+        self.stats: Dict[str, int] = {
+            "damage_dealt": 0,
+            "damage_taken": 0,
+            "coins_earned": 0,
+            "cards_bought": 0,
+            "cards_played": 0,
+            "dice_rolls": 0,
+            "dice_sum": 0,
+            "counters_used": 0,
+            "whipped_count": 0,
+            "kills": 0,
+        }
+
     def has_ability(self, ability_id: str) -> bool:
         return any(a["id"] == ability_id for a in self.abilities)
 
@@ -111,6 +125,7 @@ class Player:
             "hand": deepcopy(self.hand) if show_hand else [],
             "abilities": deepcopy(self.abilities),
             "max_abilities": self.max_abilities,
+            "stats": deepcopy(self.stats),
             "flags": {
                 "alien_mod": self.alien_mod,
                 "kuihua_mod": self.kuihua_mod,
@@ -146,9 +161,12 @@ class Player:
 
 
 class GameEngine:
-    def __init__(self, players_config: List[Dict[str, Any]], game_mode: str = "ffa", reveal_teammate_hand: bool = True):
+    def __init__(self, players_config: List[Dict[str, Any]], game_mode: str = "ffa", reveal_teammate_hand: bool = True, blood_moon: bool = False):
         self.game_mode = "2v2" if (game_mode == "2v2" and len(players_config) == 4) else "ffa"
         self.reveal_teammate_hand = bool(reveal_teammate_hand) if self.game_mode == "2v2" else False
+        self.blood_moon_enabled = bool(blood_moon)
+        self.blood_moon_turn = 12
+        self._blood_moon_announced = False
 
         ordered_cfg = list(players_config)
         if self.game_mode == "2v2":
@@ -196,6 +214,10 @@ class GameEngine:
         self.winner_team: Optional[str] = None
         self.logs: List[Dict[str, Any]] = []
         self.last_dice: Optional[Dict[str, Any]] = None
+        self.opened_shop_this_turn: bool = False
+        self.recent_plays: List[Dict[str, Any]] = []
+        self._play_seq: int = 0
+        self._active_play_card: Optional[Dict[str, Any]] = None
         self.version = 1
 
         # 挂起交互
@@ -442,6 +464,7 @@ class GameEngine:
             bonus = 1
         total = amount + bonus
         p.coins += total
+        p.stats["coins_earned"] += total
         extra = "（含「顺子」+1）" if bonus else ""
         prefix = f"{reason}：" if reason else ""
         self.log(f"💰 {prefix}{p.name} 获得 {total} 金币{extra}（当前 {p.coins} 金币）。", "coin")
@@ -566,6 +589,7 @@ class GameEngine:
         lost = before - p.hp
         if lost > 0:
             p.lost_hp_since_last_turn = True
+            p.stats["damage_taken"] += lost
         prefix = f"{reason}：" if reason else ""
         self.log(f"💔 {prefix}{p.name} 失去 {amount} 点生命（{p.hp}/{p.max_hp}）。", "damage")
         if p.hp <= 0:
@@ -611,6 +635,8 @@ class GameEngine:
         loaded_cards = [c for c in p.hand if c["id"] == "item_guanqiantouzi" and c["uid"] not in p.blocked_card_uids]
 
         def after_own_roll(val: int):
+            p.stats["dice_rolls"] += 1
+            p.stats["dice_sum"] += val
             self.last_dice = {"player_id": pid, "player_name": p.name, "value": val, "reason": reason}
             self.log(f"🎲 {p.name} 为「{reason}」掷出了 {val} 点！", "dice")
             # 检查其他玩家是否持有「语出惊人」（2v2 允许队友使用以帮队友改烂骰子）
@@ -647,6 +673,7 @@ class GameEngine:
                             "reason": f"语出惊人改判({reason})",
                         }
                         self.log(f"🗣️ {op.name} 打出【语出惊人】，重掷出 {new_val} 点覆盖了 {p.name} 的 {current_val} 点！", "dice")
+                        op.stats["counters_used"] += 1
                         self._trigger_after_item_played(op, card, from_reaction=True)
                         ask_next(idx + 1, new_val)
                     else:
@@ -794,6 +821,9 @@ class GameEngine:
 
         dmg = amount
         src = self.get_player(source_pid) if source_pid else None
+        if self.blood_moon_enabled and self.turn_number >= self.blood_moon_turn:
+            dmg += 1
+            reason = f"{reason}(血月+1)" if reason else "血月+1"
         if src and consume_sharp and src.sharp_bonus > 0:
             dmg += src.sharp_bonus
             self.log(f"🔪 {src.name} 触发【磨刀石】，伤害 +{src.sharp_bonus}（共 {dmg} 点）！", "damage")
@@ -825,11 +855,11 @@ class GameEngine:
                                     disc = src.hand.pop(idx)
                                     self.discard_card(disc)
                                     self.log(f"💥 {src.name} 发动【破甲】弃置【{disc['name']}】，本次 {dmg} 点伤害无视护甲！", "damage")
-                                    self._apply_final_damage(target, dmg, ignore_armor=True, reason=reason)
+                                    self._apply_final_damage(target, dmg, ignore_armor=True, reason=reason, source=src)
                                     if on_done:
                                         on_done()
                                     return
-                        self._apply_final_damage(target, dmg, ignore_armor=False, reason=reason)
+                        self._apply_final_damage(target, dmg, ignore_armor=False, reason=reason, source=src)
                         if on_done:
                             on_done()
 
@@ -848,7 +878,7 @@ class GameEngine:
                     )
                     return
 
-            self._apply_final_damage(target, dmg, ignore_armor=ignore_armor, reason=reason)
+            self._apply_final_damage(target, dmg, ignore_armor=ignore_armor, reason=reason, source=src)
             if on_done:
                 on_done()
 
@@ -867,7 +897,7 @@ class GameEngine:
         else:
             continue_after_dodge()
 
-    def _apply_final_damage(self, target: Player, dmg: int, ignore_armor: bool, reason: str):
+    def _apply_final_damage(self, target: Player, dmg: int, ignore_armor: bool, reason: str, source: Optional[Player] = None):
         prefix = f"{reason}：" if reason else ""
         blocked = 0
         if not ignore_armor and target.armor > 0:
@@ -880,8 +910,11 @@ class GameEngine:
             actual_lost = before_hp - target.hp
             if actual_lost > 0:
                 target.lost_hp_since_last_turn = True
+                target.stats["damage_taken"] += actual_lost
         else:
             actual_lost = 0
+        if source and source.id != target.id:
+            source.stats["damage_dealt"] += dmg
         if blocked > 0 and rem > 0:
             self.log(f"⚔️ {prefix}{target.name} 护甲抵挡 {blocked} 点，受到 {rem} 点伤害（HP {target.hp}/{target.max_hp}，甲 {target.armor}）。", "damage")
         elif blocked > 0:
@@ -889,6 +922,8 @@ class GameEngine:
         else:
             self.log(f"⚔️ {prefix}{target.name} 受到 {rem} 点伤害（HP {target.hp}/{target.max_hp}）。", "damage")
         if target.hp <= 0:
+            if source and source.id != target.id:
+                source.stats["kills"] += 1
             self._handle_death(target)
         elif actual_lost > 0:
             self._trigger_quanshen_after_hp_loss(target)
@@ -943,6 +978,8 @@ class GameEngine:
                 self.push_pending(
                     {
                         "type": "choose_option",
+                        "target_pick": True,
+                        "preview_damage": 1,
                         "player_id": p.id,
                         "title": f"👻 幽灵袭击（掷出 {val} 点）",
                         "description": "选择一名存活玩家，对其造成 1 点伤害：",
@@ -988,6 +1025,7 @@ class GameEngine:
         self.turn_number += 1
         p = self.current_player
         self.phase = "start"
+        self.opened_shop_this_turn = False
         self.current_event = None
         self.shop_items = []
         self.last_dice = None
@@ -1024,6 +1062,9 @@ class GameEngine:
 
         team_tag = "🔴红队 " if p.team == "red" else ("🔵蓝队 " if p.team == "blue" else "")
         self.log(f"━━━━ 第 {self.turn_number} 回合：{team_tag}{p.name} 的回合 ━━━━", "turn")
+        if self.blood_moon_enabled and self.turn_number >= self.blood_moon_turn and not self._blood_moon_announced:
+            self._blood_moon_announced = True
+            self.log("🩸 血月降临！从第 12 回合起，所有造成的伤害额外 +1！", "damage")
 
         # 回合开始延时效果：临时护甲/临时生命
         if p.temp_armor_loss > 0:
@@ -1856,6 +1897,7 @@ class GameEngine:
     def _open_shop(self, p: Player, return_phase: str = "action", is_branch: bool = False):
         self.phase = "shop"
         self.shop_type = "random"
+        self.opened_shop_this_turn = True
         self.shop_return_phase = return_phase
         p.shop_bought_count = 0
         item_cnt = 4 if p.has_ability("ability_gouwuche") else 3
@@ -1891,6 +1933,7 @@ class GameEngine:
     def _open_basic_shop(self, p: Player, return_phase: str = "action", is_branch: bool = False):
         self.phase = "shop"
         self.shop_type = "basic"
+        self.opened_shop_this_turn = True
         self.shop_return_phase = return_phase
         p.basic_bought_total = 0
         self._refresh_basic_shop_items(p)
@@ -1949,6 +1992,7 @@ class GameEngine:
             cid = entry["basic_id"]
             p.basic_bought_counts[cid] = p.basic_bought_counts.get(cid, 0) + 1
             p.basic_bought_total += 1
+            p.stats["cards_bought"] += 1
             bought_card = DB.make_instance(cid)
             self.log(f"🧰 {p.name} 在基础商店花费 {price} 金币购买了【{bought_card['name']}】（本次已购 {p.basic_bought_total}/3）！", "shop")
             self.give_card_to_hand(p.id, bought_card, reason="基础商店")
@@ -1965,6 +2009,7 @@ class GameEngine:
         p.coins -= price
         entry["sold"] = True
         p.shop_bought_count += 1
+        p.stats["cards_bought"] += 1
         self.log(f"🛍️ {p.name} 花费 {price} 金币购买了【{entry['card']['name']}】！", "shop")
         self.give_card_to_hand(p.id, entry["card"], reason="随机商店")
         self.bump()
@@ -2080,6 +2125,7 @@ class GameEngine:
             if disc:
                 p.used_corpse_whip_this_turn = True
                 target.ghost_silenced_turns = 2
+                target.stats["whipped_count"] += 1
                 self.log(f"🪦 {p.name} 弃置【{disc[0]['name']}】对【{target.name}】进行了鞭尸！{target.name} 接下来 2 个幽灵回合无法攻击！", "play")
 
         self._ask_discard_cards(
@@ -2360,6 +2406,28 @@ class GameEngine:
         # 从手牌移出
         p.hand.remove(card)
         p.played_any_card_this_turn = True
+        p.stats["cards_played"] += 1
+        self._active_play_card = effective
+        self._play_seq += 1
+        self.recent_plays.append({
+            "seq": self._play_seq,
+            "turn": self.turn_number,
+            "player_id": p.id,
+            "player_name": p.name,
+            "target_id": None,
+            "target_name": None,
+            "card": {
+                "id": effective["id"],
+                "uid": card.get("uid", effective.get("uid", "")),
+                "name": effective["name"],
+                "image": effective.get("image", ""),
+                "category": effective.get("category", "item"),
+                "cost": effective.get("cost", 0),
+                "effect": effective.get("effect", ""),
+            },
+        })
+        if len(self.recent_plays) > 5:
+            self.recent_plays = self.recent_plays[-5:]
 
         if mimic_card:
             self.log(f"🃏 {p.name} 打出【{card['name']}】（视为【{mimic_card['name']}】）！", "play")
@@ -2418,6 +2486,7 @@ class GameEngine:
                     p.played_any_card_this_turn = prev_played_any
                     p.hand.append(card)
                     p.blocked_card_uids.add(card["uid"])
+                    op.stats["counters_used"] += 1
                     self.log(f"🚫 {op.name} 打出【不准】！取消了 {p.name} 的【{card['name']}】并将其退回手牌（不计入出牌次数，本回合无法再次打出）。", "play")
                     self._trigger_after_item_played(op, bz_card, from_reaction=True)
                 else:
@@ -2572,6 +2641,21 @@ class GameEngine:
         else:
             run_times(times, dmg_mult=1)
 
+    def _record_play_target(self, actor_id: str, target_id: Optional[str]):
+        if not target_id or not self.recent_plays:
+            return
+        tp = self.player_map.get(target_id)
+        if not tp:
+            return
+        for item in reversed(self.recent_plays):
+            if item["player_id"] == actor_id and item["turn"] == self.turn_number:
+                if not item["target_name"]:
+                    item["target_id"] = tp.id
+                    item["target_name"] = tp.name
+                elif tp.name not in item["target_name"]:
+                    item["target_name"] = f"{item['target_name']}、{tp.name}"
+                break
+
     def _ask_single_target(self, p: Player, title: str, callback: Callable[[Optional[str]], None], include_self: bool = False, enemies_only: bool = True):
         if include_self:
             targets = self.alive_players()
@@ -2583,11 +2667,20 @@ class GameEngine:
             callback(None)
             return
         if len(targets) == 1:
+            self._record_play_target(p.id, targets[0].id)
             callback(targets[0].id)
             return
+
+        def on_choice(res: Dict[str, Any]):
+            tid = res.get("choice")
+            self._record_play_target(p.id, tid)
+            callback(tid)
+
         self.push_pending(
             {
                 "type": "choose_option",
+                "target_pick": True,
+                "preview_card_id": self._active_play_card["id"] if self._active_play_card else None,
                 "player_id": p.id,
                 "title": title,
                 "description": "请选择 1 名目标玩家：",
@@ -2596,7 +2689,7 @@ class GameEngine:
                     for t in targets
                 ],
             },
-            lambda res: callback(res.get("choice")),
+            on_choice,
             front=True,
         )
 
@@ -3157,6 +3250,7 @@ class GameEngine:
                         if a["uid"] == auid:
                             rem = tp.abilities.pop(idx)
                             self.discard_card(rem)
+                            p.stats["counters_used"] += 1
                             self.log(f"❌ {p.name} 使用【取消】，移除了 {tp.name} 的能力牌【{rem['name']}】！", "play")
                             break
                 done()
@@ -3186,9 +3280,17 @@ class GameEngine:
             if not rem:
                 callback(chosen)
                 return
+            def on_multi_choice(res: Dict[str, Any]):
+                tid = res.get("choice")
+                self._record_play_target(p.id, tid)
+                chosen.append(tid)
+                pick_next()
+
             self.push_pending(
                 {
                     "type": "choose_option",
+                    "target_pick": True,
+                    "preview_card_id": self._active_play_card["id"] if self._active_play_card else None,
                     "player_id": p.id,
                     "title": f"{title}（第 {len(chosen)+1}/{count} 个）",
                     "description": "请选择目标玩家：",
@@ -3197,7 +3299,7 @@ class GameEngine:
                         for t in rem
                     ],
                 },
-                lambda res: (chosen.append(res.get("choice")), pick_next()),
+                on_multi_choice,
                 front=True,
             )
 
@@ -3247,9 +3349,13 @@ class GameEngine:
             "version": self.version,
             "game_mode": self.game_mode,
             "reveal_teammate_hand": self.reveal_teammate_hand,
+            "blood_moon_enabled": self.blood_moon_enabled,
+            "blood_moon_active": self.blood_moon_enabled and self.turn_number >= self.blood_moon_turn,
+            "blood_moon_turn": self.blood_moon_turn,
             "turn_number": self.turn_number,
             "current_player_id": p.id,
             "phase": self.phase,
+            "opened_shop_this_turn": self.opened_shop_this_turn,
             "shop_type": self.shop_type,
             "winner_id": self.winner_id,
             "winner_team": self.winner_team,
@@ -3263,6 +3369,7 @@ class GameEngine:
             "basic_bought_limit": 3,
             "current_event": deepcopy(self.current_event),
             "shop_items": shop_view,
+            "recent_plays": deepcopy(self.recent_plays),
             "last_dice": deepcopy(self.last_dice),
             "pending": pending_view,
             "players": players_view,

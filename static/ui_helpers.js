@@ -42,7 +42,7 @@
     const used = f.item_plays_used || 0;
     const limit = f.item_plays_limit || 1;
     const teamBadge = me.team
-      ? ` <span class="badge ${me.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${me.team === "blue" ? "蓝队" : "红队"}</span>`
+      ? ` <span class="badge ${me.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${me.team === "blue" ? "● 蓝队" : "◆ 红队"}</span>`
       : "";
     return `
       <span class="me-plate" data-pid="${esc(me.id)}">${avatar(me, "lg")}${esc(me.name)}${teamBadge}${isMyTurn ? ' <span class="badge badge-turn">你的回合</span>' : ""}</span>
@@ -130,20 +130,25 @@
     else if (txt.includes("打出【")) window.BZSFX.card();
   }
   const PHASES = [
-    ["start", "起始"],
-    ["prepare", "准备"],
-    ["shop", "商店"],
-    ["action", "行动"],
+    ["start", "起始", "翻开本回合命运事件并结算，获得固定收入"],
+    ["prepare", "准备", "三选一：赚钱 (+2金)、随机商店 (3道具+1能力) 或基础商店"],
+    ["shop", "商店", "选购卡牌；可使用【借贷】或【折扣券】"],
+    ["action", "行动", "二选一：赚钱或出牌（每回合限 1 张非能力牌，能力牌不限）"],
   ];
 
-  function phaseTrack(phase) {
+  function phaseTrack(gsOrPhase) {
+    const phase = typeof gsOrPhase === "string" ? gsOrPhase : (gsOrPhase && gsOrPhase.phase);
+    const openedShop = typeof gsOrPhase === "object" && gsOrPhase ? !!gsOrPhase.opened_shop_this_turn : false;
     const idx = PHASES.findIndex(([k]) => k === phase);
-    return PHASES.map(([k, label], i) => {
+    return PHASES.map(([k, label, tip], i) => {
       let cls = "";
       if (i === idx) cls = "current";
-      else if (i < idx) cls = k === "shop" ? "skipped" : "done";
-      if (k === "shop" && phase === "action") cls = "done"; // 无法区分是否开过店，统一视为已过
-      return `${i ? '<span class="phase-link"></span>' : ""}<span class="phase-step ${cls}"><span class="dot"></span>${label}</span>`;
+      else if (i < idx) {
+        if (k === "shop") cls = openedShop ? "done" : "skipped";
+        else cls = "done";
+      }
+      const skipNote = k === "shop" && cls === "skipped" ? "（本回合已跳过商店）" : "";
+      return `${i ? '<span class="phase-link"></span>' : ""}<span class="phase-step ${cls}" title="${esc(tip + skipNote)}"><span class="dot"></span>${label}</span>`;
     }).join("");
   }
 
@@ -201,7 +206,12 @@
         void scope.offsetWidth;
         scope.classList.add("hit-shake");
       } else if (dHp > 0) anyHeal = true;
-      if (dAr > 0) anyArmor = true;
+      if (dAr < 0) {
+        const arEl = pick(".stat-armor");
+        arEl.classList.remove("armor-break");
+        void arEl.offsetWidth;
+        arEl.classList.add("armor-break");
+      } else if (dAr > 0) anyArmor = true;
       if (dCo > 0) anyCoin = true;
     });
     if (window.BZSFX) {
@@ -212,12 +222,115 @@
     }
   }
 
+  function buildScoreboard(gs) {
+    const players = gs.players || [];
+    if (!players.length) return "";
+
+    const awards = {};
+    const addAward = (pid, label) => {
+      if (!awards[pid]) awards[pid] = [];
+      awards[pid].push(label);
+    };
+
+    const pickMax = (fn, minVal = 1) => {
+      let best = null, bestV = minVal - 1;
+      players.forEach((p) => {
+        const v = fn(p);
+        if (v > bestV) { bestV = v; best = p; }
+      });
+      return bestV >= minVal ? best : null;
+    };
+
+    const dmgKing = pickMax((p) => (p.stats && p.stats.damage_dealt) || 0, 1);
+    if (dmgKing) addAward(dmgKing.id, "⚔️ 输出狂魔");
+
+    const coinKing = pickMax((p) => (p.stats && p.stats.coins_earned) || 0, 1);
+    if (coinKing) addAward(coinKing.id, "💰 桌游资本家");
+
+    const counterKing = pickMax((p) => (p.stats && p.stats.counters_used) || 0, 1);
+    if (counterKing) addAward(counterKing.id, "🚫 反制恶霸");
+
+    const whipKing = pickMax((p) => (p.stats && p.stats.whipped_count) || 0, 1);
+    if (whipKing) addAward(whipKing.id, "🪦 惨遭鞭尸王");
+
+    const tankKing = pickMax((p) => (p.stats && p.stats.damage_taken) || 0, 1);
+    if (tankKing) addAward(tankKing.id, "🛡️ 挨打之王");
+
+    const dicePlayers = players.filter((p) => p.stats && p.stats.dice_rolls >= 2);
+    if (dicePlayers.length >= 2) {
+      dicePlayers.sort((a, b) => (b.stats.dice_sum / b.stats.dice_rolls) - (a.stats.dice_sum / a.stats.dice_rolls));
+      addAward(dicePlayers[0].id, "🎲 天选欧皇");
+      const last = dicePlayers[dicePlayers.length - 1];
+      if (last.id !== dicePlayers[0].id) addAward(last.id, "🎲 非洲酋长");
+    }
+
+    const rows = players.map((p) => {
+      const s = p.stats || {};
+      const avgDice = s.dice_rolls > 0 ? `${(s.dice_sum / s.dice_rolls).toFixed(1)} (${s.dice_rolls}次)` : "—";
+      const teamTag = p.team
+        ? `<span class="badge ${p.team === "blue" ? "badge-team-blue" : "badge-team-red"}">${p.team === "blue" ? "● 蓝" : "◆ 红"}</span> `
+        : "";
+      const awHtml = (awards[p.id] || []).map((t, ai) => `<span class="award-chip award-flip" style="--ai:${ai}">${t}</span>`).join("");
+      const isWin = (gs.game_mode === "2v2" && gs.winner_team && p.team === gs.winner_team) || gs.winner_id === p.id;
+      return `
+        <tr class="${isWin ? "row-winner" : ""}">
+          <td>
+            <div class="sb-player">${teamTag}<strong>${esc(p.name)}</strong>${isWin ? " 👑" : ""}</div>
+            ${awHtml ? `<div class="sb-awards">${awHtml}</div>` : ""}
+          </td>
+          <td>${s.damage_dealt || 0}</td>
+          <td>${s.damage_taken || 0}</td>
+          <td>${s.coins_earned || 0}</td>
+          <td>${s.cards_bought || 0}/${s.cards_played || 0}</td>
+          <td>${avgDice}</td>
+          <td>${s.counters_used || 0}${s.whipped_count ? ` / 🪦${s.whipped_count}` : ""}</td>
+        </tr>
+      `;
+    }).join("");
+
+    return `
+      <div class="scoreboard-wrap">
+        <div class="scoreboard-title">📊 本局战绩与趣味称号</div>
+        <div class="scoreboard-scroll">
+          <table class="scoreboard-table">
+            <thead>
+              <tr>
+                <th>玩家 & 称号</th>
+                <th>输出</th>
+                <th>掉血</th>
+                <th>赚金</th>
+                <th>买/出牌</th>
+                <th>掷骰均点</th>
+                <th>反制/被鞭</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function initMobileLogToggle() {
+    const col = document.querySelector(".log-column");
+    const hdr = col && col.querySelector(".log-header");
+    if (!col || !hdr || hdr.dataset.mobileBound) return;
+    hdr.dataset.mobileBound = "1";
+    hdr.addEventListener("click", () => {
+      if (window.innerWidth <= 768) {
+        col.classList.toggle("mobile-open");
+      }
+    });
+  }
+
   function enhance(gs, me) {
     if (!gs || !me) return;
+    initMobileLogToggle();
     const isMyTurn = gs.current_player_id === me.id && gs.phase !== "game_over";
     document.body.classList.toggle("bz-my-turn", isMyTurn);
+    document.body.classList.toggle("blood-moon-active", !!gs.blood_moon_active);
 
-    // 中央舞台：阶段条 + 状态类
+    // 中央舞台：状态类（阶段条已由 render_shared 精确生成）
     const stage = document.getElementById("centerStage");
     if (stage) {
       stage.classList.toggle("stage-over", gs.phase === "game_over");
@@ -225,7 +338,7 @@
       if (gs.phase !== "game_over" && !stage.querySelector(".phase-track")) {
         const t = document.createElement("div");
         t.className = "phase-track";
-        t.innerHTML = phaseTrack(gs.phase);
+        t.innerHTML = phaseTrack(gs);
         stage.prepend(t);
       }
     }
@@ -295,5 +408,5 @@
     document.body.classList.remove("bz-my-turn");
   }
 
-  window.BZUI = { avatar, oppStats, myStats, enhance, reset, pips };
+  window.BZUI = { avatar, oppStats, myStats, enhance, reset, pips, scoreboard: buildScoreboard, phaseTrack, showBanner, hashHue };
 })();
