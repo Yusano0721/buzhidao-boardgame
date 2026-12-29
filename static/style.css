@@ -2184,7 +2184,7 @@ body.blood-moon-active::before {
     display: none;
   }
   .event-banner-card { flex-direction: column; gap: 10px; }
-  .event-thumb { width: 100%; height: 120px; }
+  .event-thumb { width: 100%; height: auto; max-height: 165px; object-fit: contain; background: #f8eed8; }
   .btn-kbd, .card-kbd { display: none; }
   .hand-cards.fan > .game-card:hover,
   .game-card.playable:hover {

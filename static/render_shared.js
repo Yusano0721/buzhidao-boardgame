@@ -531,6 +531,14 @@
       const pend = gs.pending;
       const needMe = pend && (pend.multi ? (pend.waiting_players || []).includes(me.id) : pend.player_id === me.id);
       const activeTargetPick = !!(needMe && pend.target_pick);
+      if (!activeTargetPick && ui.hoveredCardId) {
+        const stillPlayable =
+          gs.phase === "action" &&
+          gs.current_player_id === me.id &&
+          !gs.pending &&
+          (me.hand || []).some((c) => c.id === ui.hoveredCardId && getCardPlayStatus(gs, me, c).playable);
+        if (!stillPlayable) ui.hoveredCardId = null;
+      }
       const cardId = activeTargetPick ? pend.preview_card_id : ui.hoveredCardId;
       const fixedDmg = activeTargetPick ? pend.preview_damage : 0;
       const validIds = activeTargetPick ? new Set((pend.options || []).map((o) => o.value)) : null;
@@ -650,11 +658,16 @@
       if (!div.dataset.clickBound) {
         div.dataset.clickBound = "1";
         div.addEventListener("click", () => {
+          if (ui.hoveredCardId) {
+            ui.hoveredCardId = null;
+            refreshDamagePreviews();
+          }
           if (div._onCardClick) div._onCardClick();
           else if (div.dataset.disabledTip) showToast("ℹ️ " + div.dataset.disabledTip);
         });
         div.addEventListener("mouseenter", () => {
-          if (div.classList.contains("playable") && DAMAGE_IDS.has(div.dataset.cardId)) {
+          const isFineHover = !window.matchMedia || window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+          if (isFineHover && div.classList.contains("playable") && DAMAGE_IDS.has(div.dataset.cardId)) {
             ui.hoveredCardId = div.dataset.cardId;
             refreshDamagePreviews();
           }
